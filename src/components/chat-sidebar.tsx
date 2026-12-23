@@ -10,8 +10,8 @@ import type { ChatCompany } from "./chat";
 import { CompanyMark } from "./company-mark";
 
 /** Colonne de gauche : nouvelle conversation, historique de cet appareil, langue et données. */
-export function ChatSidebar({ company, demo, current, refresh, onNew, onOpen, onErased, onHide, onLocale }: {
-  company: ChatCompany; demo: boolean; current: string | null; refresh: string; onNew: () => void; onOpen: (id: string) => void; onErased: (id: string) => void; onHide: () => void; onLocale: (l: Locale) => void;
+export function ChatSidebar({ company, demo, embedded = false, current, refresh, onNew, onOpen, onErased, onHide, onLocale }: {
+  company: ChatCompany; demo: boolean; embedded?: boolean; current: string | null; refresh: string; onNew: () => void; onOpen: (id: string) => void; onErased: (id: string) => void; onHide: () => void; onLocale: (l: Locale) => void;
 }) {
   const { t, locale } = useUi();
   const [items, setItems] = useState<ConversationItem[] | null>(null);
@@ -67,7 +67,7 @@ export function ChatSidebar({ company, demo, current, refresh, onNew, onOpen, on
             {LOCALES.map((l) => <button key={l} type="button" lang={l} aria-pressed={l === locale} onClick={() => onLocale(l)} className={`min-h-9 flex-1 rounded-full px-3 text-sm font-semibold ${l === locale ? "bg-surface shadow-card" : "text-muted hover:text-ink"}`}>{LOCALE_NAMES[l]}</button>)}
           </div>
         )}
-        <Link href={company.engine === "visits" ? "/confidentialite" : `/c/${company.slug}/donnees`} className={`${row} text-muted hover:bg-line hover:text-ink`}><ShieldCheck aria-hidden className="size-5" />{t("nav_privacy")}</Link>
+        <Link href={company.engine === "visits" ? "/confidentialite" : `/c/${company.slug}/donnees`} {...(embedded ? { target: "_blank", rel: "noreferrer" } : {})} className={`${row} text-muted hover:bg-line hover:text-ink`}><ShieldCheck aria-hidden className="size-5" />{t("nav_privacy")}</Link>
         {demo && <Link href="/demo" className={`${row} text-muted hover:bg-line hover:text-ink`}>{t("nav_demo")}</Link>}
       </div>
     </div>

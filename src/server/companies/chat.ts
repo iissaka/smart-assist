@@ -73,6 +73,6 @@ export async function companyReply(company: Company, text: string, history: Hist
   if (found) return { ...found, unanswered: false };
   return {
     text: `Je n'ai pas trouvé cette information dans les documents de ${company.name}, et je préfère ne pas inventer.${contactLine(company)}`,
-    payload: { replies: (await greeting(company)).payload.replies?.slice(0, 3) }, provider: "workflow", unanswered: true,
+    payload: { replies: (await greeting(company)).payload.replies?.slice(0, 3), ...(company.engine === "standard" ? { callback: true } : {}) }, provider: "workflow", unanswered: true,
   };
 }

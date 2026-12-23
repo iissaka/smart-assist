@@ -24,7 +24,7 @@ export const EVENT: Record<string, string> = {
   start: "Début du traitement", request_info: "Complément demandé au client", client_reply: "Réponse du client", resume: "Reprise du dossier",
   close: "Clôture", consent_revoked: "Demande annulée par le client", expired: "Expiration du dossier",
 };
-export const ROLE = { agent: "Agent", supervisor: "Superviseur", admin: "Administration", owner: "Entreprise" } as const;
+export const ROLE = { agent: "Agent", supervisor: "Superviseur", admin: "Administration", owner: "Gérant", member: "Employé" } as const;
 export const WEEKDAYS: L[] = [
   { fr: "lundi", ha: "Litinin" }, { fr: "mardi", ha: "Talata" }, { fr: "mercredi", ha: "Laraba" }, { fr: "jeudi", ha: "Alhamis" },
   { fr: "vendredi", ha: "Jumma'a" }, { fr: "samedi", ha: "Asabar" }, { fr: "dimanche", ha: "Lahadi" },

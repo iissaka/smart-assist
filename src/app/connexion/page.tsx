@@ -21,7 +21,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
       <header className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6"><Link href="/" className="rounded-ctl"><Mark name="Smart Assist" sub="Le chat de votre entreprise" /></Link></header>
       <main id="contenu" className={`mx-auto px-4 pb-16 pt-8 sm:px-6 ${config.demoMode ? "max-w-4xl" : "max-w-md"}`}>
         <h1 className="text-[32px] font-bold leading-tight">Se connecter</h1>
-        <p className="mt-1 text-muted">Réservé à l&apos;administration et aux agences. Pas encore de chat ? <Link href="/demande" className="font-semibold text-ink underline underline-offset-4">Demandez le vôtre</Link>.</p>
+        <p className="mt-1 text-muted">Pour l&apos;administration, les agences et l&apos;équipe des entreprises clientes. Pas encore de chat ? <Link href="/demande" className="font-semibold text-ink underline underline-offset-4">Demandez le vôtre</Link>.</p>
         <LoginForm next={next} demo={config.demoMode ? { password: DEMO_PASSWORD, users: DEMO_USERS.map(({ email, name, note }) => ({ email, name, note })) } : null} />
       </main>
     </div>

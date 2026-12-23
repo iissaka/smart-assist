@@ -19,8 +19,10 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
         <p>N&apos;écrivez jamais un code secret ou un mot de passe dans le chat. Vous n&apos;avez pas besoin de donner votre nom.</p>
         <h2 className="text-xl font-bold">Ce qui est enregistré</h2>
         <p>Vos messages et les réponses du chat. Les numéros de téléphone, codes et identifiants repérés sont masqués avant l&apos;enregistrement. Un cookie sans nom relie vos conversations à ce navigateur.</p>
-        <h2 className="text-xl font-bold">Ce que voit l&apos;équipe qui gère ce chat</h2>
-        <p>Le nombre de questions posées, et le texte des questions restées sans réponse, pour compléter le chat de {c.name}. Rien n&apos;indique qui les a posées.</p>
+        <h2 className="text-xl font-bold">Ce que voit l&apos;équipe de {c.name}</h2>
+        <p>Les conversations, telles qu&apos;enregistrées (numéros et codes masqués), pour répondre mieux et compléter le chat. Rien n&apos;indique qui les a écrites : ni nom, ni numéro, ni adresse.</p>
+        <h2 className="text-xl font-bold">Si vous demandez à être rappelé</h2>
+        <p>Quand le chat n&apos;a pas la réponse, vous pouvez laisser votre nom et votre numéro, en cochant la case d&apos;accord. Seule l&apos;équipe de {c.name} les voit, pour vous rappeler. Ils sont effacés 30 jours après votre demande.</p>
         <h2 className="text-xl font-bold">Vos conversations</h2>
         <p>Elles restent dans l&apos;historique de ce navigateur et sont effacées après {config.conversationRetentionDays} jours sans activité. Pour en supprimer une tout de suite, ouvrez le menu et touchez la corbeille.</p>
       </main>

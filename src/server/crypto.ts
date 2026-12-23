@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { appSecret } from "./config";
 
@@ -35,4 +35,27 @@ export async function verifyPassword(password: string, stored: string) {
   if (!salt || !hash) return false;
   const expected = Buffer.from(hash, "base64");
   return timingSafeEqual(await scryptAsync(password, Buffer.from(salt, "base64"), expected.length), expected);
+}
+
+/** Lien privé d'un rapport : identifiant + signature, recalculée à chaque lecture, jamais stockée. */
+export const reportToken = (id: string) => `${id}.${derive("report", id).subarray(0, 16).toString("base64url")}`;
+export function reportIdOf(token: string): string | null {
+  const [id, mac] = token.split(".");
+  if (!id || !mac || !/^[0-9a-f-]{36}$/.test(id)) return null;
+  return safeEqual(reportToken(id), token) ? id : null;
+}
+
+/** Secrets des canaux (jeton de bot, clé Meta) : chiffrés en base, jamais renvoyés au navigateur. */
+const secretKey = () => derive("secret-key", "v1");
+export function encryptSecret(plain: string): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", secretKey(), iv);
+  const data = Buffer.concat([c.update(plain, "utf8"), c.final()]);
+  return `v1.${Buffer.concat([iv, c.getAuthTag(), data]).toString("base64url")}`;
+}
+export function decryptSecret(box: string): string {
+  const raw = Buffer.from(box.replace(/^v1\./, ""), "base64url");
+  const d = createDecipheriv("aes-256-gcm", secretKey(), raw.subarray(0, 12));
+  d.setAuthTag(raw.subarray(12, 28));
+  return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8");
 }

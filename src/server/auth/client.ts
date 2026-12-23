@@ -19,6 +19,8 @@ export async function ensureClientKey(): Promise<string> {
   const existing = await clientKey();
   if (existing) return existing;
   const token = randomToken();
-  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: cookieSecure(), path: "/", maxAge: 30 * 86_400 });
+  // En HTTPS, le cookie suit aussi le chat affiché dans le site d'une entreprise (cadre d'un autre site), rangé à part pour ce site.
+  const embeddable = cookieSecure();
+  (await cookies()).set(COOKIE, token, { httpOnly: true, secure: embeddable, path: "/", maxAge: 30 * 86_400, ...(embeddable ? { sameSite: "none", partitioned: true } : { sameSite: "lax" }) });
   return sha256(token);
 }

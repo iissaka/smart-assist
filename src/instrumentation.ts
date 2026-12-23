@@ -4,5 +4,6 @@ export async function register() {
     const { asSystem } = await import("./server/db");
     await asSystem((tx) => tx.query("select 1"));
     await (await import("./server/ai/learning")).loadBrain();
+    (await import("./server/scheduler")).startScheduler();
   }
 }

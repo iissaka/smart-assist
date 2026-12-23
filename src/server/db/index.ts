@@ -17,7 +17,7 @@ export type Actor =
   | { kind: "system" }
   | { kind: "public" }
   | { kind: "client"; clientKey: string }
-  | { kind: "staff"; userId: string; role: "agent" | "supervisor" | "admin" | "owner"; pointId: string | null; companyId: string }
+  | { kind: "staff"; userId: string; role: "agent" | "supervisor" | "admin" | "owner" | "member"; pointId: string | null; companyId: string }
   /** Fichiers et chat d'une seule entreprise. `manager` : droit d'écriture. */
   | { kind: "company"; companyId: string; manager: boolean };
 
@@ -41,9 +41,22 @@ async function openPglite(): Promise<Driver> {
   };
 }
 
+/**
+ * Connexion PostgreSQL : le certificat est toujours vérifié quand SSL est actif.
+ * `sslmode` est retiré de l'adresse, car pg le ferait passer avant ces réglages et ignorerait l'autorité fournie.
+ */
+export function poolOptions(url: string, ssl: boolean, ca: string | null) {
+  const u = new URL(url);
+  u.searchParams.delete("sslmode");
+  return {
+    connectionString: u.toString(),
+    ssl: ssl ? { rejectUnauthorized: true, ...(ca ? { ca: ca.replace(/\\n/g, "\n") } : {}) } : (false as const),
+  };
+}
+
 async function openPostgres(url: string): Promise<Driver> {
   const { default: pg } = await import("pg");
-  const pool = new pg.Pool({ connectionString: url, max: 10, ssl: config.databaseSsl ? { rejectUnauthorized: true } : false });
+  const pool = new pg.Pool({ ...poolOptions(url, config.databaseSsl, config.databaseSslCa), max: 10 });
   return {
     async transaction(fn) {
       const c = await pool.connect();

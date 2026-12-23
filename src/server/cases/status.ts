@@ -15,7 +15,7 @@ const FROM: Record<CaseAction, CaseStatus[]> = {
 };
 
 export interface CaseFacts { status: CaseStatus; arrivedAt: Date | string | null; assignedTo: string | null }
-export interface StaffFacts { userId: string; role: "agent" | "supervisor" | "admin" | "owner" }
+export interface StaffFacts { userId: string; role: "agent" | "supervisor" | "admin" | "owner" | "member" }
 
 /** null si l'action est permise, sinon la raison à afficher. */
 export function blockedReason(action: CaseAction, c: CaseFacts, me: StaffFacts): string | null {

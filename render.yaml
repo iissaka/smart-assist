@@ -1,0 +1,33 @@
+# Mise en ligne gratuite sur Render, depuis le dépôt GitHub. Mode d'emploi : README, « Mettre en ligne ».
+# La base est sur Supabase (gratuit) : le disque de Render est effacé à chaque redémarrage.
+services:
+  - type: web
+    name: smart-assist
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /connexion
+    # Une nouvelle version ne part en ligne qu'après les contrôles GitHub (.github/workflows/verifier.yml).
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # 512 Mo de mémoire : types vérifiés sur GitHub, pas pendant la compilation.
+      - key: SKIP_BUILD_TYPECHECK
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: APP_SECRET
+        generateValue: true
+      # Supabase → Connect → Session pooler (adresse en postgresql://…)
+      - key: DATABASE_URL
+        sync: false
+      # Supabase → Database → Settings → SSL Configuration → Download certificate (contenu du fichier)
+      - key: DATABASE_SSL_CA
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

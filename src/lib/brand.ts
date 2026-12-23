@@ -18,3 +18,5 @@ export function theme(color: string): Record<string, string> {
 }
 /** Couleur de la plateforme elle-même, neutre pour ne concurrencer aucune marque. */
 export const PLATFORM = "#1f2937";
+/** Bleu de la console d'administration générale. */
+export const CONSOLE = "#04a9f5";

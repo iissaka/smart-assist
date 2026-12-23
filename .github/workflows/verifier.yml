@@ -1,0 +1,82 @@
+# Vérifie chaque envoi sur GitHub. Render ne met en ligne qu'une version qui a passé ces contrôles (render.yaml).
+name: Vérifier
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verifier-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # PostgreSQL avec pgvector, comme Supabase.
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Types et règles de code
+        run: npm run typecheck && npm run lint
+      - name: Tests (base embarquée en mémoire)
+        run: npm test
+      - name: Compilation
+        run: npm run build
+      - name: Préparer la base comme Supabase (rôles de l'API publique avec tous les droits)
+        run: |
+          node -e '
+            const { Client } = require("pg");
+            const c = new Client({ connectionString: process.env.E2E_DATABASE_URL });
+            c.connect()
+              .then(() => c.query(`create role anon nologin; create role authenticated nologin;
+                grant usage on schema public to anon, authenticated;
+                alter default privileges in schema public grant all on tables to anon, authenticated;`))
+              .then(() => c.end());
+          '
+      - name: Parcours complet sur PostgreSQL
+        run: node e2e/saas.mjs
+      - name: Aucun droit pour l'API publique, mémoire du serveur
+        run: |
+          node -e '
+            const { Client } = require("pg");
+            const c = new Client({ connectionString: process.env.E2E_DATABASE_URL });
+            c.connect().then(async () => {
+              const { rows } = await c.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                where n.nspname = $$public$$ and c.relkind = $$r$$
+                and (has_table_privilege($$anon$$, c.oid, $$select$$) or has_table_privilege($$authenticated$$, c.oid, $$select$$) or not c.relrowsecurity)`);
+              await c.end();
+              if (rows.length) { console.error("Tables exposées :", rows.map((r) => r.relname).join(", ")); process.exit(1); }
+              console.log("Aucune table lisible par anon ou authenticated, règles par ligne partout.");
+            });
+          '
+          DATABASE_URL=$E2E_DATABASE_URL DATABASE_SSL=false APP_SECRET=e2e-secret-de-test-uniquement-0123456789 SCHEDULER=off PORT=3300 npm start > serveur.log 2>&1 &
+          for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:3300/ && break; sleep 1; done
+          for p in / /c/airtel /connexion /demande /c/airtel; do curl -s -o /dev/null -w "%{http_code} $p\n" http://localhost:3300$p; done
+          echo "Mémoire maximale des processus Node (Ko) :"
+          for pid in $(pgrep -f "next"); do grep -H VmHWM /proc/$pid/status 2>/dev/null; done
+      - name: Captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: captures
+          path: e2e/captures
+          retention-days: 7

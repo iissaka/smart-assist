@@ -40,7 +40,50 @@ Moteur `standard` : le chat répond avec les fichiers. Moteur `visits` (Airtel) 
 
 L'administration générale (`/plateforme`, `/plateforme/slug`, `src/components/console`) utilise Bootstrap 5, compilé par Sass et enfermé dans la classe `.bs` : il ne touche pas au chat client, écrit avec Tailwind. Les couleurs de l'entreprise remplacent celles de Bootstrap par des variables CSS.
 
-Chaque requête porte l'identifiant de l'entreprise, et les règles de la base (RLS) bloquent la lecture des données d'une autre. Seul un administrateur marqué `users.is_platform` crée, règle ou suspend un chat : `requirePlatformApi` le vérifie, puis `managerFor` cible l'entreprise choisie. Les entreprises n'ont pas de compte ; l'ancien rôle `owner` est désactivé (migration `20261223000006_platform.sql`). L'index de recherche est en mémoire et se relit quand le numéro `revision` change.
+Chaque requête porte l'identifiant de l'entreprise, et les règles de la base (RLS) bloquent la lecture des données d'une autre. Seul un administrateur marqué `users.is_platform` crée, règle ou suspend un chat : `requirePlatformApi` le vérifie, puis `managerFor` cible l'entreprise choisie. Une entreprise a ses propres comptes (voir « Espace de l'entreprise ») ; les anciens comptes `owner` d'avant la plateforme restent désactivés (migration `20261223000006_platform.sql`). L'index de recherche est en mémoire et se relit quand le numéro `revision` change.
+
+## Espace de l'entreprise
+
+Migration `20261225000008_espace.sql`.
+
+| Élément | Rôle |
+|---|---|
+| Rôles `owner` (gérant) et `member` (employé) | Comptes rattachés à une entreprise, sans point de service. `homeOf` les envoie sur `/espace` |
+| `company_leads` | Demandes de rappel : nom, numéro, question masquée, état (`new`, `done`). RLS active sans règle : lues par le code serveur après contrôle |
+| `src/server/space/service.ts` | Tableau de bord, indicateurs, conversations, questions, rapports, journal. `inSpace` vérifie le rôle, `ownerOnly` le gérant |
+| `src/server/space/team.ts` | Comptes de l'entreprise : création (mot de passe tiré au hasard), nouveau mot de passe, désactivation. Utilisé par le gérant et par l'administration générale (onglet Accès à l'espace) |
+| `src/server/space/leads.ts` | Demandes de rappel : création avec accord obligatoire, 3 par heure et par client, 20 par heure et par adresse, purge après 30 jours |
+| `/api/espace` | Seule route d'écriture de l'espace. `requireCompanyApi` refuse tout autre compte |
+| `src/app/espace`, `src/components/space` | Pages et composants, même console Bootstrap que l'administration |
+
+Toutes les lectures filtrent par `company_id` de la session. Une entreprise suspendue ferme la connexion et les sessions de ses comptes (`OPEN` dans `src/server/auth/staff.ts`). Les comptes Airtel (agents, superviseurs, administrateurs) n'utilisent pas l'espace.
+
+## Abonnements, rapports et canaux
+
+Migration `20261224000007_saas.sql`. Les nouvelles tables ont la RLS active sans règle : seul le code serveur de la plateforme (`asSystem`, après `requirePlatformApi`) les lit.
+
+| Élément | Rôle |
+|---|---|
+| `plans` | Formules : nom, prix (vide : à fixer), durée en jours, essai, proposée ou non |
+| `subscriptions` | Abonnement d'une entreprise. Nom, prix et essai de la formule y sont recopiés. Dates `starts_on`, `ends_on` (jours, heure de Niamey) |
+| `payments` | Paiements notés à la main : montant, moyen, référence, date. Rien n'est encaissé |
+| `companies.suspended_by` | `manual` ou `subscription` : un nouvel abonnement ne réactive que le second cas |
+| `companies.report_*` | Rythme (`none`, `daily`, `weekly`), e-mail et numéro WhatsApp de l'entreprise |
+| `company_reports` | Rapports produits : chiffres en `jsonb`, dates d'envoi. Un seul par entreprise, type et période |
+| `company_channels` | Bot Telegram ou numéro WhatsApp : partie publique, secrets chiffrés, état |
+| `src/server/billing` | Statut (actif, essai, à renouveler, expiré), renouvellement, paiements, vue d'ensemble, suspension |
+| `src/server/reports` | Calcul, lien privé, e-mail, message WhatsApp |
+| `src/server/channels` | Connexion des canaux, réception des messages, réponse en texte simple |
+| `src/server/scheduler.ts` | Minuterie lancée par `instrumentation.ts`, toutes les 10 minutes |
+| `src/server/time.ts` | Dates du jour et heures dans le fuseau `Africa/Niamey` |
+
+**La minuterie.** `tick()` efface les demandes de rappel de plus de 30 jours, suspend les chats dont l'abonnement est fini depuis plus de 7 jours (jamais Airtel), puis, à partir de `REPORT_HOUR`, prépare le rapport de la veille (rythme quotidien) ou de la semaine passée le lundi (rythme hebdomadaire) et l'envoie par e-mail si SMTP est réglé. La contrainte d'unicité empêche un double rapport si deux passages se chevauchent. `POST /api/maintenance` lance aussi un passage. Elle tourne dans le processus du serveur : un hébergement qui endort le serveur doit appeler cette route.
+
+**Le lien de rapport.** `/rapport/<id>.<signature>` : la signature est un HMAC de l'identifiant avec `APP_SECRET`, recalculé à chaque lecture, jamais stocké. Le rapport n'est plus servi après 90 jours. Il ne contient que des chiffres et des questions de clients, numéros et codes déjà masqués.
+
+**Le module du site web.** `/c/<slug>/widget.js` ajoute une bulle qui ouvre `/c/<slug>?integre=1` dans un cadre. Seule cette adresse accepte d'être affichée dans un autre site (`frame-ancestors *`, voir `next.config.ts`). En `https`, le cookie anonyme du client passe en `SameSite=None; Partitioned` pour fonctionner dans le cadre.
+
+**Telegram et WhatsApp.** Les messages arrivent sur `/api/canaux/telegram/<id>` et `/api/canaux/whatsapp/<id>`. Telegram envoie un secret dans l'en-tête `x-telegram-bot-api-secret-token`, WhatsApp signe le corps (`X-Hub-Signature-256`) ; sans la bonne valeur, rien n'est lu. Chaque personne reçoit une clé anonyme (HMAC du canal et de son identifiant), une nouvelle conversation après 24 heures ou `/start`, et au plus 30 messages par 10 minutes.
 
 ## Décisions principales
 

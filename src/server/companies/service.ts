@@ -35,7 +35,7 @@ export async function companyLogo(slug: string): Promise<{ type: string; data: B
 export const slugOf = (name: string) => normalize(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32).replace(/-+$/, "") || "chat";
 
 // ───────────── Administration générale ─────────────
-const platformOnly = (s: Staff) => { if (!s.platform) throw new AppError("forbidden", "Réservé à l'administration générale."); };
+export const platformOnly = (s: Staff) => { if (!s.platform) throw new AppError("forbidden", "Réservé à l'administration générale."); };
 
 /** Installe le chat d'une entreprise. L'entreprise n'a pas de compte : la plateforme le règle pour elle. */
 export async function createCompany(s: Staff, input: { name: string; contact?: string; request?: string }): Promise<Company> {
@@ -79,7 +79,7 @@ export async function setActive(s: Staff, slug: string, active: boolean) {
   const m = await managerFor(s, slug);
   if (m.companyId === AIRTEL && !active) throw new AppError("bad_request", "Le chat Airtel porte aussi les visites en agence : il ne se suspend pas d'ici.");
   await asSystem(async (tx) => {
-    await tx.query("update companies set is_active=$2, revision=revision+1 where id=$1", [m.companyId, active]);
+    await tx.query("update companies set is_active=$2, suspended_by=case when $2 then null else 'manual' end, revision=revision+1 where id=$1", [m.companyId, active]);
     await audit(tx, { actorType: "staff", actorId: s.id, action: active ? "company.resume" : "company.suspend", entity: "company", entityId: m.companyId });
   });
 }
@@ -107,7 +107,7 @@ const manage = <T>(s: Staff, fn: (tx: Tx) => Promise<T>) => {
   platformOnly(s);
   return withActor({ kind: "company", companyId: s.companyId, manager: true }, fn);
 };
-const changed = (tx: Tx, s: Staff) => tx.query("update companies set revision = revision + 1 where id=$1", [s.companyId]);
+const changed = (tx: Tx, s: Pick<Staff, "companyId">) => tx.query("update companies set revision = revision + 1 where id=$1", [s.companyId]);
 
 async function insertPassages(tx: Tx, companyId: string, fileId: string, list: Extract[]) {
   for (let i = 0; i < list.length; i += 200) {
@@ -154,31 +154,40 @@ export async function setLogo(s: Staff, bytes: Uint8Array | null) {
   await manage(s, (tx) => tx.query("update companies set logo=$2, logo_type=$3, revision=revision+1 where id=$1", [s.companyId, bytes ? Buffer.from(bytes).toString("base64") : null, type ?? null]));
 }
 
-/** Répond une fois pour toutes à une question restée sans réponse. */
-export const teachAnswer = (s: Staff, question: string, answer: string) => manage(s, async (tx) => {
-  const [f] = await tx.query<{ id: string }>(`insert into company_files (company_id, name) values ($1,$2) on conflict (company_id, name) do update set updated_at=now() returning id`, [s.companyId, ANSWERS]);
+async function teachTx(tx: Tx, companyId: string, question: string, answer: string) {
+  const [f] = await tx.query<{ id: string }>(`insert into company_files (company_id, name) values ($1,$2) on conflict (company_id, name) do update set updated_at=now() returning id`, [companyId, ANSWERS]);
   await tx.query("delete from company_passages where file_id=$1 and heading=$2", [f!.id, question]);
-  await insertPassages(tx, s.companyId, f!.id, [{ kind: "qa", context: "", heading: question, content: answer }]);
+  await insertPassages(tx, companyId, f!.id, [{ kind: "qa", context: "", heading: question, content: answer }]);
   await tx.query("update company_files set passages=(select count(*) from company_passages where file_id=$1), size=0 where id=$1", [f!.id]);
-  await changed(tx, s);
-});
+  await changed(tx, { companyId });
+}
+/** Répond une fois pour toutes à une question restée sans réponse. */
+export const teachAnswer = (s: Staff, question: string, answer: string) => manage(s, (tx) => teachTx(tx, s.companyId, question, answer));
 export async function dismissQuestion(s: Staff, question: string) {
   await manage(s, async () => {}); // contrôle du rôle
-  await asSystem((tx) => tx.query("update messages m set unanswered=false from conversations c where c.id=m.conversation_id and c.company_id=$1 and m.unanswered and m.content=$2", [s.companyId, question]));
+  await dismissFor(s.companyId, question);
+}
+/** Espace de l'entreprise : l'appelant a déjà vérifié que la session appartient à cette entreprise. */
+export const teachFor = (companyId: string, question: string, answer: string) =>
+  withActor({ kind: "company", companyId, manager: true }, (tx) => teachTx(tx, companyId, question, answer));
+export const dismissFor = (companyId: string, question: string) =>
+  asSystem((tx) => tx.query("update messages m set unanswered=false from conversations c where c.id=m.conversation_id and c.company_id=$1 and m.unanswered and m.content=$2", [companyId, question]));
+
+/** Questions restées sans réponse et toujours sans réponse dans les fichiers. Phrases déjà masquées, sans lien vers la personne. */
+export async function missingFor(companyId: string, limit = 12): Promise<{ text: string; times: number }[]> {
+  const rows = await asSystem((tx) => tx.query<{ text: string; times: number }>(`select m.content as text, count(*)::int as times from messages m join conversations c on c.id=m.conversation_id
+    where c.company_id=$1 and m.unanswered and not m.was_redacted group by m.content order by max(m.id) desc limit 40`, [companyId]));
+  const index = await indexOf(companyId);
+  return rows.filter((m) => (index.search(m.text, 1)[0]?.score ?? 0) < ENOUGH).slice(0, limit);
 }
 
 export interface Dashboard { company: Company; files: CompanyFile[]; stats: { chats: number; questions: number; missed: number }; missing: { text: string; times: number }[]; suggestions: string[] }
 export async function dashboard(s: Staff): Promise<Dashboard> {
   const files = await manage(s, (tx) => tx.query<CompanyFile>(`select id, name, size, passages, updated_at as "updatedAt" from company_files order by updated_at desc`));
-  const [company, index] = [await companyById(s.companyId), await indexOf(s.companyId)];
-  const { stats, missing } = await asSystem(async (tx) => ({
-    stats: (await tx.query<Dashboard["stats"]>(`select count(distinct c.id)::int as chats, count(*)::int as questions, count(*) filter (where m.unanswered)::int as missed
-      from messages m join conversations c on c.id=m.conversation_id where c.company_id=$1 and not c.is_test and m.role='client' and m.created_at > now() - interval '30 days'`, [s.companyId]))[0]!,
-    // Phrases déjà masquées, sans lien vers la personne ni la conversation.
-    missing: await tx.query<{ text: string; times: number }>(`select m.content as text, count(*)::int as times from messages m join conversations c on c.id=m.conversation_id
-      where c.company_id=$1 and m.unanswered and not m.was_redacted group by m.content order by max(m.id) desc limit 40`, [s.companyId]),
-  }));
-  return { company, files, stats, missing: missing.filter((m) => (index.search(m.text, 1)[0]?.score ?? 0) < ENOUGH).slice(0, 12), suggestions: await suggestions(s.companyId) };
+  const company = await companyById(s.companyId);
+  const stats = (await asSystem((tx) => tx.query<Dashboard["stats"]>(`select count(distinct c.id)::int as chats, count(*)::int as questions, count(*) filter (where m.unanswered)::int as missed
+      from messages m join conversations c on c.id=m.conversation_id where c.company_id=$1 and not c.is_test and m.role='client' and m.created_at > now() - interval '30 days'`, [s.companyId])))[0]!;
+  return { company, files, stats, missing: await missingFor(s.companyId), suggestions: await suggestions(s.companyId) };
 }
 
 // ───────────── Recherche ─────────────

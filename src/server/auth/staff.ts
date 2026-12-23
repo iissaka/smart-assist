@@ -7,13 +7,17 @@ import { AppError } from "../errors";
 import { audit } from "../security/audit";
 import { cookieSecure } from "./cookie";
 
-export type Role = "agent" | "supervisor" | "admin" | "owner";
+export type Role = "agent" | "supervisor" | "admin" | "owner" | "member" | "member";
 /** `platform` : l'administration générale, qui installe et règle le chat de chaque entreprise. */
 export interface Staff { id: string; email: string; fullName: string; role: Role; pointId: string | null; pointName: string | null; companyId: string; platform: boolean }
 
-/** Écran d'arrivée : la console de la plateforme pour l'administration générale, le guichet pour les agences. */
-export const homeOf = (s: Pick<Staff, "platform">) => (s.platform ? "/plateforme" : "/agent");
+/** Comptes d'une entreprise : le gérant (tout l'espace) et ses employés. */
+export const COMPANY_ROLES: Role[] = ["owner", "member"];
+/** Écran d'arrivée : la console de la plateforme, l'espace de l'entreprise, ou le guichet des agences. */
+export const homeOf = (s: Pick<Staff, "platform" | "role">) => (s.platform ? "/plateforme" : COMPANY_ROLES.includes(s.role) ? "/espace" : "/agent");
 const DESK: Role[] = ["agent", "supervisor", "admin"];
+// Un chat suspendu ferme aussi l'espace de son entreprise.
+const OPEN = "(c.is_active or u.role::text not in ('owner', 'member'))";
 
 const COOKIE = "asa_staff";
 const SESSION_HOURS = 8;
@@ -24,8 +28,8 @@ let decoy: Promise<string> | null = null;
 export async function authenticate(email: string, password: string): Promise<{ token: string; staff: Staff }> {
   const [user] = await asSystem((tx) => tx.query<Staff & { hash: string; active: boolean; locked: boolean }>(
     `select u.id, u.email, u.full_name as "fullName", u.role, u.service_point_id as "pointId", p.name as "pointName", u.company_id as "companyId", u.is_platform as platform, u.password_hash as hash,
-       u.is_active as active, coalesce(u.locked_until > now(), false) as locked
-     from users u left join service_points p on p.id=u.service_point_id where u.email=$1`, [email.trim().toLowerCase()]));
+       u.is_active and ${OPEN} as active, coalesce(u.locked_until > now(), false) as locked
+     from users u join companies c on c.id=u.company_id left join service_points p on p.id=u.service_point_id where u.email=$1`, [email.trim().toLowerCase()]));
   // Vérifie toujours un mot de passe : le temps de réponse ne révèle pas si le compte existe.
   const matches = await verifyPassword(password, user?.hash ?? (await (decoy ??= hashPassword(randomToken()))));
   const ok = !!user && user.active && !user.locked && matches;
@@ -54,8 +58,8 @@ export async function staffFromToken(token: string | undefined): Promise<Staff |
   if (!token) return null;
   const [s] = await asSystem((tx) => tx.query<Staff>(
     `select u.id, u.email, u.full_name as "fullName", u.role, u.service_point_id as "pointId", p.name as "pointName", u.company_id as "companyId", u.is_platform as platform
-     from staff_sessions s join users u on u.id=s.user_id left join service_points p on p.id=u.service_point_id
-     where s.token_hash=$1 and s.expires_at > now() and u.is_active`, [sha256(token)]));
+     from staff_sessions s join users u on u.id=s.user_id join companies c on c.id=u.company_id left join service_points p on p.id=u.service_point_id
+     where s.token_hash=$1 and s.expires_at > now() and u.is_active and ${OPEN}`, [sha256(token)]));
   return s ?? null;
 }
 
@@ -96,6 +100,17 @@ export async function requireStaffApi(roles: Role[] = DESK): Promise<Staff> {
   }
   return s;
 }
+
+/** Pages de l'espace d'une entreprise. */
+export async function requireCompanyPage(next: string, roles: Role[] = COMPANY_ROLES): Promise<Staff> {
+  const s = await currentStaff();
+  if (!s) redirect(`/connexion?suite=${encodeURIComponent(next)}`);
+  if (!COMPANY_ROLES.includes(s.role)) redirect(homeOf(s));
+  if (!roles.includes(s.role)) redirect("/espace");
+  return s;
+}
+/** Routes API de l'espace d'une entreprise. */
+export const requireCompanyApi = (roles: Role[] = COMPANY_ROLES) => requireStaffApi(roles);
 
 /** Routes API de l'administration générale. */
 export async function requirePlatformApi(): Promise<Staff> {

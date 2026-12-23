@@ -39,6 +39,8 @@ export interface MessagePayload {
     | { type: "points"; pointIds: string[]; place: string | null; shared: boolean; service: DomainCode | null; points?: PointView[]; origin?: LatLng | null }
     | { type: "done"; caseId: string };
   step?: { index: number; total: number };
+  /** Le chat n'a pas trouvé : le client peut laisser son numéro pour être rappelé (chats d'entreprise). */
+  callback?: boolean;
 }
 export interface MessageView { id: number; role: "client" | "assistant"; content: string; payload: MessagePayload; provider: string | null; createdAt: Date }
 export interface ConversationView {

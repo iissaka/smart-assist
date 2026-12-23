@@ -1,15 +1,24 @@
 "use client";
 import "./console.scss";
 import {
-  AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, Download, ExternalLink, FileSpreadsheet, FileText, FileType2, FileUp, ImagePlus, LayoutDashboard, LogOut, MessageCircleQuestion,
-  MessagesSquare, Palette, QrCode, Share2, Trash2, type LucideIcon,
+  AlertTriangle, ArrowLeft, Building2, Check, CheckCircle2, Copy, Download, ExternalLink, FileSpreadsheet, FileText, FileType2, FileUp, ImagePlus, LayoutDashboard, LogOut, MessageCircleQuestion,
+  CreditCard, FileBarChart, KeyRound, MessagesSquare, Palette, Plug, QrCode, Share2, Trash2, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { api, ApiError, messageOf } from "@/lib/api";
 import { date } from "@/lib/format";
+import type { Plan } from "@/server/billing/service";
+import type { ChannelView } from "@/server/channels/service";
 import type { Dashboard } from "@/server/companies/service";
+import type { ReportSettings } from "@/server/reports/service";
+import { SubBadge } from "./billing-labels";
+import { BillingView, type CompanyBilling } from "./billing-view";
+import { IntegrateView } from "./integrate-view";
+import { ReportsView, type ReportItem } from "./reports-view";
+import type { TeamMember } from "@/server/space/team";
+import { TeamView } from "../space/team-view";
 import { CompanyFace, titleOf } from "../company-mark";
 
 import { VIEWS, type View } from "./views";
@@ -19,7 +28,13 @@ const MENU: Record<View, { label: string; icon: LucideIcon; title: string; lead:
   questions: { label: "Questions", icon: MessageCircleQuestion, title: "Questions sans réponse", lead: "Les questions des clients restées sans réponse. Répondez une fois : le chat s'en souviendra." },
   apparence: { label: "Apparence", icon: Palette, title: "Apparence", lead: "Le nom, le logo et la couleur de l'entreprise, partout dans le chat." },
   partager: { label: "Partager", icon: Share2, title: "Partager", lead: "Le lien et le QR code à remettre à l'entreprise. Ses clients n'ont rien à installer." },
+  integrer: { label: "Intégrer", icon: Plug, title: "Intégrer le chat", lead: "Le même chat sur le site web de l'entreprise, sur Telegram et sur WhatsApp." },
+  rapports: { label: "Rapports", icon: FileBarChart, title: "Rapports", lead: "L'activité du chat, envoyée à l'entreprise chaque jour ou chaque semaine." },
+  acces: { label: "Accès à l'espace", icon: KeyRound, title: "Accès à l'espace de l'entreprise", lead: "Les comptes de l'entreprise sur son espace : tableau de bord, conversations, questions, rappels et rapports. Créez d'abord le gérant." },
+  abonnement: { label: "Abonnement", icon: CreditCard, title: "Abonnement", lead: "La formule prise par l'entreprise et ses paiements." },
 };
+/** Menu en trois parties : le chat, sa diffusion, la gestion de l'entreprise. */
+const GROUPS: [string, View[]][] = [["Chat", ["accueil", "fichiers", "questions", "apparence"]], ["Diffusion", ["partager", "integrer", "rapports"]], ["Gestion", ["acces", "abonnement"]]];
 const COLORS = ["#e10512", "#c2410c", "#a16207", "#15803d", "#0f766e", "#1d4ed8", "#6d28d9", "#be185d", "#1f2937"];
 /** Modèle à remplir, lisible par Excel (point-virgule et marque d'encodage). */
 const TEMPLATE = `data:text/csv;charset=utf-8,${encodeURIComponent("\ufeffQuestion;Réponse\r\nQuels sont vos horaires ?;Du lundi au samedi, de 8h à 18h.\r\nOù êtes-vous situés ?;Écrivez ici votre adresse.\r\nQuels sont vos prix ?;Écrivez ici vos prix.\r\n")}`;
@@ -57,7 +72,12 @@ const iconOf = (name: string): LucideIcon => (/\.(xlsx|csv)$/i.test(name) ? File
 const kindOf = (name: string) => name.match(/\.([a-z]+)$/i)?.[1]?.toUpperCase() ?? "Réponses";
 
 /** Le réglage du chat d'une entreprise par l'administration générale : fichiers, questions, apparence et lien, dans une console Bootstrap. */
-export function CompanyConsole({ data, link, qr, user, start }: { data: Dashboard; link: string; qr: string; user: { name: string; email: string }; start: View }) {
+export interface Business {
+  base: string; today: string; billing: CompanyBilling; plans: Plan[]; channels: ChannelView[];
+  reports: { settings: ReportSettings; reports: ReportItem[]; mail: boolean };
+  team: TeamMember[];
+}
+export function CompanyConsole({ data, link, qr, user, start, business }: { data: Dashboard; link: string; qr: string; user: { name: string; email: string }; start: View; business: Business }) {
   const router = useRouter();
   const { company, files, stats, missing } = data;
   const [view, setView] = useState<View>(start);
@@ -122,24 +142,34 @@ export function CompanyConsole({ data, link, qr, user, start }: { data: Dashboar
       <div className="console d-flex" data-bs-theme="light">
         <input ref={picker} type="file" multiple accept=".pdf,.docx,.xlsx,.csv,.txt,.md" className="visually-hidden" aria-label="Choisir un fichier" onChange={(e) => { deposit(e.target.files); e.target.value = ""; }} />
 
-        <aside className="console-side d-none d-lg-flex flex-column border-end bg-white px-3 py-3">
-          <Link href="/plateforme" className="d-flex align-items-center gap-2 small fw-semibold text-body-secondary px-2 mb-3"><ArrowLeft aria-hidden size={16} />Toutes les entreprises</Link>
-          <div className="d-flex align-items-center gap-2 px-2 pb-3 mb-2 border-bottom">
+        <aside className="console-side d-none d-lg-flex flex-column px-3 py-3">
+          <div className="side-brand">
             <CompanyFace company={{ logo }} className="size-10" />
             <div className="min-w-0 lh-sm"><div className="fw-bold text-truncate">{titleOf(company)}</div><div className="small text-body-secondary">Réglage du chat</div></div>
           </div>
-          <nav aria-label="Administration"><ul className="nav nav-pills flex-column gap-1">{VIEWS.map((v) => nav(v))}</ul></nav>
-          <div className="mt-auto">
-            <a href={`/c/${company.slug}`} target="_blank" rel="noreferrer" className="btn btn-white w-100 mb-3"><ExternalLink aria-hidden size={17} />Voir le chat</a>
-            <div className="d-flex align-items-center gap-2 px-2 pt-3 border-top">
-              <span aria-hidden className="icon-tile is-sm fw-bold">{user.name.trim().charAt(0).toUpperCase() || "?"}</span>
-              <div className="min-w-0 flex-grow-1 lh-sm"><div className="fw-semibold text-truncate">{user.name}</div><div className="small text-body-secondary text-truncate">{user.email}</div></div>
-              <button type="button" onClick={() => void logout()} className="btn btn-link text-body-secondary p-2" aria-label="Se déconnecter" title="Se déconnecter"><LogOut aria-hidden size={18} /></button>
-            </div>
+          <Link href="/plateforme" className="d-flex align-items-center gap-2 small fw-semibold px-2"><ArrowLeft aria-hidden size={16} />Toutes les entreprises</Link>
+          <nav aria-label="Administration"><ul className="nav nav-pills flex-column gap-1">
+            {GROUPS.map(([caption, views]) => <Fragment key={caption}><li className="side-caption">{caption}</li>{views.map((v) => nav(v))}</Fragment>)}
+          </ul></nav>
+          <div className="mt-auto pt-4">
+            <a href={`/c/${company.slug}`} target="_blank" rel="noreferrer" className="btn btn-white w-100"><ExternalLink aria-hidden size={17} />Voir le chat</a>
           </div>
         </aside>
 
         <div className="console-main flex-grow-1">
+          <header className="console-top d-none d-lg-flex align-items-center gap-3">
+            <nav aria-label="Fil d'Ariane" className="me-auto min-w-0"><ol className="breadcrumb mb-0 align-items-center flex-nowrap">
+              <li className="breadcrumb-item"><Link href="/plateforme" className="d-flex align-items-center gap-2"><Building2 aria-hidden size={16} />Entreprises</Link></li>
+              <li className="breadcrumb-item text-truncate">{company.name}</li>
+              <li className="breadcrumb-item active" aria-current="page">{MENU[view].label}</li>
+            </ol></nav>
+            <SubBadge status={business.billing.status} />
+            <div className="d-flex align-items-center gap-2 ps-3 border-start">
+              <span aria-hidden className="avatar">{user.name.trim().charAt(0).toUpperCase() || "?"}</span>
+              <div className="lh-sm"><div className="fw-semibold">{user.name}</div><div className="small text-body-secondary">{user.email}</div></div>
+              <button type="button" onClick={() => void logout()} className="btn btn-link text-body-secondary p-2" aria-label="Se déconnecter" title="Se déconnecter"><LogOut aria-hidden size={18} /></button>
+            </div>
+          </header>
           <header className="d-lg-none sticky-top bg-white border-bottom">
             <div className="d-flex align-items-center gap-2 px-3 pt-2">
               <Link href="/plateforme" className="btn btn-white btn-sm" aria-label="Toutes les entreprises"><ArrowLeft aria-hidden size={16} /></Link>
@@ -168,6 +198,10 @@ export function CompanyConsole({ data, link, qr, user, start }: { data: Dashboar
             {view === "questions" && <Questions missing={missing} stats={stats} go={go} {...shared} />}
             {view === "apparence" && <Look {...shared} />}
             {view === "partager" && <Share link={link} qr={qr} name={company.name} slug={company.slug} />}
+            {view === "integrer" && <IntegrateView slug={company.slug} name={company.name} base={business.base} standard={company.engine === "standard"} channels={business.channels} busy={!!busy} act={act} />}
+            {view === "rapports" && <ReportsView slug={company.slug} name={company.name} {...business.reports} busy={!!busy} act={act} />}
+            {view === "acces" && (company.engine === "standard" ? <TeamView team={business.team} me={null} slug={company.slug} loginUrl={`${business.base}/connexion`} /> : <div className="alert alert-info">Airtel a son propre espace : ses comptes se gèrent dans Administration → Paramètres → Utilisateurs.</div>)}
+            {view === "abonnement" && <BillingView slug={company.slug} name={company.name} billing={business.billing} plans={business.plans} today={business.today} busy={!!busy} act={act} />}
           </main>
         </div>
 

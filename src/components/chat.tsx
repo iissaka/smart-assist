@@ -6,6 +6,7 @@ import { useUi } from "@/i18n/provider";
 import { api, ApiError } from "@/lib/api";
 import { date } from "@/lib/format";
 import type { ConversationView, MessageView, TurnInput } from "@/server/conversation/service";
+import { CallbackForm } from "./callback-form";
 import { ChatSidebar } from "./chat-sidebar";
 import { CompanyFace, titleOf } from "./company-mark";
 import { LocateMe } from "./locate-me";
@@ -36,7 +37,7 @@ function pacing(messages: MessageView[], liveFrom: number) {
 }
 
 /** Écran de conversation : historique à gauche, échange au centre, saisie toujours sous la main. */
-export function Chat({ company, demo, preview = false }: { company: ChatCompany; demo: boolean; /** Aperçu dans l'administration : repart toujours de l'accueil. */ preview?: boolean }) {
+export function Chat({ company, demo, preview = false, embedded = false }: { company: ChatCompany; demo: boolean; /** Aperçu dans l'administration : repart toujours de l'accueil. */ preview?: boolean; /** Affiché dans le site d'une entreprise : les autres pages s'ouvrent à part. */ embedded?: boolean }) {
   const { t, locale, setLocale, errorText } = useUi();
   const visits = company.engine === "visits", store = `asa_conversation_${company.slug}`;
   const [conv, setConv] = useState<ConversationView | null>(null);
@@ -134,7 +135,7 @@ export function Chat({ company, demo, preview = false }: { company: ChatCompany;
     if (matchMedia("(pointer: fine)").matches) input.current?.focus();
   };
   const sidebar = (hide: () => void) => (
-    <ChatSidebar company={company} demo={demo} current={fresh ? null : (conv?.id ?? null)} refresh={`${conv?.id}-${lastClientId ?? ""}`} onHide={hide}
+    <ChatSidebar company={company} demo={demo} embedded={embedded} current={fresh ? null : (conv?.id ?? null)} refresh={`${conv?.id}-${lastClientId ?? ""}`} onHide={hide}
       onNew={() => { setMenu(false); restart(); }}
       onOpen={(id) => { setMenu(false); if (id !== conv?.id) void start(id); }}
       onErased={(id) => { if (id === conv?.id) void start(null); }}
@@ -213,6 +214,7 @@ export function Chat({ company, demo, preview = false }: { company: ChatCompany;
                     </div>
                     <div className={rise} style={after}>
                       {m.id === lastId && m.payload.panel?.type !== "done" && <CopyAnswer text={messages.slice(messages.findLastIndex((x) => x.role === "client") + 1).map((x) => x.content).join("\n\n")} />}
+                      {m.id === lastId && m.payload.callback && !preview && <CallbackForm key={m.id} slug={company.slug} company={company.name} question={messages[i - 1]?.role === "client" ? messages[i - 1]!.content : ""} />}
                       {m.id === lastId && !!m.payload.replies?.length && <Replies replies={m.payload.replies} busy={busy} onPick={(r) => void send(r.input, r.label)} />}
                       {panelFor(m)}
                     </div>
