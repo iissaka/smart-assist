@@ -12,6 +12,7 @@ import { teamOf } from "@/server/space/team";
 import { localDate } from "@/server/time";
 import { notFound } from "next/navigation";
 import { baseUrl } from "@/server/http";
+import { QR_LIEN } from "@/lib/features";
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ vue?: string; installer?: string }> };
 
@@ -33,7 +34,7 @@ export default async function Page({ params, searchParams }: Props) {
   const asked = vue as View | undefined;
   return (
     <div style={theme(data.company.color)}>
-      <CompanyConsole data={data} link={link} qr={await QRCode.toDataURL(link, { width: 640, margin: 2 })} user={{ name: staff.fullName, email: staff.email }} start={asked && VIEWS.includes(asked) ? asked : "accueil"} business={business}
+      <CompanyConsole data={data} link={link} qr={QR_LIEN ? await QRCode.toDataURL(link, { width: 640, margin: 2 }) : ""} user={{ name: staff.fullName, email: staff.email }} start={asked && VIEWS.includes(asked) ? asked : "accueil"} business={business}
         install={installer === "1" && data.company.engine === "standard"} />
     </div>
   );

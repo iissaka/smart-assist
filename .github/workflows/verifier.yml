@@ -1,4 +1,4 @@
-# Vérifie chaque envoi sur GitHub. Render ne met en ligne qu'une version qui a passé ces contrôles (render.yaml).
+# Vérifie chaque envoi sur GitHub, avec une vraie base PostgreSQL.
 name: Vérifier
 
 on:

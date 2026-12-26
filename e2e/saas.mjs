@@ -119,7 +119,8 @@ try {
     await admin.getByRole("button", { name: "Étape suivante" }).click(); await admin.waitForURL(/installer=1&vue=acces$/);
     await admin.getByRole("button", { name: "Passer" }).click(); await admin.waitForURL(/installer=1&vue=abonnement$/);
     await admin.getByRole("button", { name: "Passer" }).click(); await admin.waitForURL(/installer=1&vue=partager$/);
-    assert.equal(await admin.getByTestId("link").inputValue(), `${BASE}/c/${slug}`); await shot(admin, "09-partager", true); await shot(admin, "31-installation");
+    assert.equal(await admin.getByTestId("link").inputValue(), `${BASE}/c/${slug}`);
+    assert.equal(await admin.getByAltText(/QR code du chat/).count(), 0, "QR du lien en attente : pas de QR sur Partager"); await shot(admin, "09-partager", true); await shot(admin, "31-installation");
     await admin.getByRole("button", { name: "Terminer" }).click(); await admin.waitForURL(new RegExp(`/plateforme/${slug}$`));
     assert.equal(await admin.getByRole("navigation", { name: "Installation" }).count(), 0);
     await admin.getByRole("button", { name: "Continuer l'installation" }).waitFor();

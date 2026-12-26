@@ -7,9 +7,9 @@ const days = (name: string, fallback: number) => {
   return Number.isInteger(n) && n > 0 ? n : fallback;
 };
 
-/** Adresse publique de l'application : APP_URL, sinon celle que Render donne au service. */
+/** Adresse publique de l'application : APP_URL, sinon déduite de la requête. */
 export function publicUrl(env: Record<string, string | undefined>): string | null {
-  return (env.APP_URL || env.RENDER_EXTERNAL_URL)?.replace(/\/$/, "") || null;
+  return env.APP_URL?.replace(/\/$/, "") || null;
 }
 
 export const config = {

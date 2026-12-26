@@ -2,11 +2,12 @@ import { ArrowUp, FileSpreadsheet, FileText, FileType2 } from "lucide-react";
 import Link from "next/link";
 import { Mark } from "@/components/ui";
 import { PLATFORM, theme } from "@/lib/brand";
+import { QR_LIEN } from "@/lib/features";
 
 const STEPS = [
   ["Envoyez-nous vos documents", "Le catalogue, les tarifs ou les questions fréquentes que vous avez déjà, en PDF, Word, Excel ou texte."],
   ["Nous installons votre chat", "À votre nom, avec votre logo et votre couleur. Nous le tenons à jour."],
-  ["Vous partagez le lien", "Sur WhatsApp, sur Facebook ou en QR code au comptoir. Rien à installer pour vos clients."],
+  ["Vous partagez le lien", QR_LIEN ? "Sur WhatsApp, sur Facebook ou en QR code au comptoir. Rien à installer pour vos clients." : "Sur WhatsApp, sur Facebook ou sur votre site. Rien à installer pour vos clients."],
 ];
 const FILES = [[FileText, "horaires.pdf"], [FileSpreadsheet, "tarifs.xlsx"], [FileType2, "livraison.docx"]] as const;
 

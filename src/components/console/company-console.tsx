@@ -24,12 +24,13 @@ import { CompanyFace, titleOf } from "../company-mark";
 import { InstallBar } from "./install-bar";
 import { INSTALL, installDone } from "./install-steps";
 import { VIEWS, type View } from "./views";
+import { QR_LIEN } from "@/lib/features";
 const MENU: Record<View, { label: string; icon: LucideIcon; title: string; lead: string }> = {
   accueil: { label: "Vue d'ensemble", icon: LayoutDashboard, title: "Vue d'ensemble", lead: "Le chat en un coup d'œil, sur les 30 derniers jours." },
   fichiers: { label: "Fichiers", icon: FileText, title: "Fichiers", lead: "Le chat répond avec ce que contiennent ces fichiers." },
   questions: { label: "Questions", icon: MessageCircleQuestion, title: "Questions sans réponse", lead: "Les questions des clients restées sans réponse. Répondez une fois : le chat s'en souviendra." },
   apparence: { label: "Apparence", icon: Palette, title: "Apparence", lead: "Le nom, le logo et la couleur de l'entreprise, partout dans le chat." },
-  partager: { label: "Partager", icon: Share2, title: "Partager", lead: "Le lien et le QR code à remettre à l'entreprise. Ses clients n'ont rien à installer." },
+  partager: { label: "Partager", icon: Share2, title: "Partager", lead: QR_LIEN ? "Le lien et le QR code à remettre à l'entreprise. Ses clients n'ont rien à installer." : "Le lien à remettre à l'entreprise. Ses clients n'ont rien à installer." },
   integrer: { label: "Intégrer", icon: Plug, title: "Intégrer le chat", lead: "Le même chat sur le site web de l'entreprise, sur Telegram et sur WhatsApp." },
   rapports: { label: "Rapports", icon: FileBarChart, title: "Rapports", lead: "L'activité du chat, envoyée à l'entreprise chaque jour ou chaque semaine." },
   acces: { label: "Accès à l'espace", icon: KeyRound, title: "Accès à l'espace de l'entreprise", lead: "Les comptes de l'entreprise sur son espace : tableau de bord, conversations, questions, rappels et rapports. Créez d'abord le gérant." },
@@ -456,10 +457,10 @@ function Share({ link, qr, name, slug }: { link: string; qr: string; name: strin
     ["Facebook et Instagram", "Dans la description de la page et en publication épinglée."],
     ["Au comptoir", "Imprimez le QR code : le client le scanne en attendant."],
     ["Site et cartes de visite", "Un bouton « Posez-nous vos questions »."],
-  ];
+  ].filter(([t]) => QR_LIEN || t !== "Au comptoir");
   return (
     <div className="row g-4">
-      <div className="col-lg-7 d-flex flex-column gap-4">
+      <div className={`${QR_LIEN ? "col-lg-7" : "col-12"} d-flex flex-column gap-4`}>
         <div className="card"><div className="card-body">
           <label htmlFor="lien" className="form-label fw-semibold">Lien du chat de {name}</label>
           <div className="input-group input-group-lg">
@@ -476,7 +477,7 @@ function Share({ link, qr, name, slug }: { link: string; qr: string; name: strin
           <ul className="list-group list-group-flush">{ideas.map(([t, d]) => <li key={t} className="list-group-item py-3"><div className="fw-semibold">{t}</div><div className="small text-body-secondary">{d}</div></li>)}</ul>
         </div>
       </div>
-      <div className="col-lg-5">
+      {QR_LIEN && <div className="col-lg-5">
         <div className="card text-center"><div className="card-body py-4">
           <span aria-hidden className="icon-tile mx-auto mb-2"><QrCode size={20} /></span>
           <h2 className="h6">QR code</h2>
@@ -484,7 +485,7 @@ function Share({ link, qr, name, slug }: { link: string; qr: string; name: strin
           <img src={qr} alt={`QR code du chat de ${name}`} className="qr d-block mx-auto my-3" />
           <a href={qr} download={`qr-${slug}.png`} className="btn btn-primary"><Download aria-hidden size={18} />Télécharger</a>
         </div></div>
-      </div>
+      </div>}
     </div>
   );
 }

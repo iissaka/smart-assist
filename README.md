@@ -94,40 +94,19 @@ L'application démarre en **mode réel** : aucun faux dossier, des compteurs à 
 
 Ce projet est une idée portée en interne, construite avec des informations publiques. Aucun système d'Airtel n'est connecté : l'agent vérifie dans ses propres outils. Avant une ouverture aux clients, complétez la liste des agences et faites valider les fiches du conseiller.
 
-## Mettre en ligne (gratuit)
-
-Render héberge l'application, Supabase garde les données. Les deux ont une formule gratuite et se créent avec un compte GitHub. Il faut un compte de chaque côté : comptez une vingtaine de minutes.
-
-**1. La base, sur Supabase**
-
-1. Sur [supabase.com](https://supabase.com), créez un projet (région : Europe, Francfort). Notez son mot de passe.
-2. Bouton **Connect** → **Session pooler** : copiez l'adresse `postgresql://…` et remplacez `[YOUR-PASSWORD]` par le mot de passe.
-3. **Database → Settings → SSL Configuration → Download certificate** : gardez ce fichier.
-
-**2. L'application, sur Render**
-
-1. Sur [render.com](https://render.com), **New → Blueprint**, puis choisissez le dépôt `smart-assist`. Render lit `render.yaml`.
-2. Remplissez les quatre valeurs demandées :
-   - `DATABASE_URL` : l'adresse de l'étape 1.2 ;
-   - `DATABASE_SSL_CA` : tout le contenu du certificat de l'étape 1.3 ;
-   - `ADMIN_EMAIL`, `ADMIN_PASSWORD` : le compte d'administration (12 caractères au moins pour le mot de passe).
-3. **Apply**. La première mise en ligne prend 5 à 10 minutes. L'adresse `https://smart-assist-….onrender.com` s'affiche en haut de la page du service.
-
-Ensuite, chaque envoi sur la branche `main` du dépôt est mis en ligne tout seul, une fois les contrôles GitHub passés (`.github/workflows/verifier.yml`).
-
-**Limites de la formule gratuite**
-
-- Sans visite pendant 15 minutes, Render met le serveur en veille. La visite suivante attend environ une minute.
-- La minuterie (rapports, abonnements expirés, demandes de rappel effacées) ne tourne que si le serveur est éveillé. Pour les rapports à l'heure, réglez `CRON_SECRET` sur Render et faites appeler `POST /api/maintenance` par un service de tâches planifiées.
-- Supabase met en pause un projet gratuit resté sans activité une semaine. Il se relance depuis son tableau de bord.
-- Le serveur a 512 Mo de mémoire. Avec la base embarquée, l'application monte à environ 660 Mo à la première installation, puis reste vers 320 Mo (mesuré sur Windows) : sur Render, gardez la base sur Supabase. Avec une base externe, la mémoire maximale du serveur s'affiche dans les contrôles GitHub (dernière étape).
-- L'API publique de Supabase n'a aucun droit sur les tables (migration `20261226000009_supabase.sql`). L'application n'utilise pas la clé `anon`.
-
 ## Voir l'application en ligne
 
 [![Ouvrir dans GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/iissaka/smart-assist?quickstart=1)
 
 Le bouton lance l'application sur un serveur de GitHub, avec le compte GitHub de la personne qui clique. La première ouverture prend quelques minutes (installation et compilation). L'adresse publique, en `https://…-3000.app.github.dev`, s'affiche dans le terminal avec les accès de l'administration. Elle reste valable tant que le Codespace est allumé : GitHub l'arrête après 30 minutes sans activité.
+
+**Pour que vos clients consultent l'application**
+
+1. Cliquez sur le bouton ci-dessus avec votre compte GitHub et attendez la ligne « Smart Assist est lancé ».
+2. Envoyez l'adresse `https://…-3000.app.github.dev` affichée dans le terminal. Le port est rendu public tout seul : vos clients l'ouvrent sans compte GitHub.
+3. Pour garder l'adresse plus longtemps, réglez le délai d'arrêt sur 240 minutes (le maximum) dans [github.com/settings/codespaces](https://github.com/settings/codespaces). Le temps gratuit de GitHub est limité chaque mois.
+
+L'adresse change si le Codespace est supprimé et recréé : c'est pourquoi le QR code du lien du chat est en attente (`QR_LIEN` dans `src/lib/features.ts`). Le QR du reçu de visite reste actif, il est créé sur le moment.
 
 ## Installer et lancer
 
@@ -201,7 +180,7 @@ Aucune n'est obligatoire avec la base embarquée. Pour en modifier une, copiez `
 | `DEMO_MODE` | Données fictives et comptes de démonstration, dans une base séparée | `false` |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Premier compte d'administration | créé et écrit dans `.data/reel-acces.txt` |
 | `APP_SECRET` | Dérive les QR codes. Obligatoire avec une base distante, 32 caractères au moins | généré dans `.data/` |
-| `APP_URL` | Adresse inscrite dans les QR codes | `RENDER_EXTERNAL_URL` sur Render, sinon déduite de la requête |
+| `APP_URL` | Adresse inscrite dans les QR codes | Déduite de la requête (dans un Codespace, réglée par `.devcontainer/start.sh`) |
 | `DATABASE_URL`, `DATABASE_SSL` | PostgreSQL ou Supabase | base embarquée, `true` |
 | `DATABASE_SSL_CA` | Certificat de l'autorité qui signe celui de la base (obligatoire avec Supabase) | autorités connues de Node |
 | `PGLITE_DIR` | Dossier de la base embarquée | `.data/reel` |

@@ -28,7 +28,7 @@ const config: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-pgvector", "pg"],
   outputFileTracingIncludes: { "/**": ["./supabase/migrations/*.sql"] },
   poweredByHeader: false,
-  // Hébergement à 512 Mo (Render gratuit) : compilation plus économe. La vérification des types y est faite avant, sur GitHub.
+  // Machine à mémoire limitée (Codespaces, petit serveur) : compilation plus économe. SKIP_BUILD_TYPECHECK laisse la vérification des types aux contrôles GitHub.
   experimental: { webpackMemoryOptimizations: true },
   typescript: { ignoreBuildErrors: process.env.SKIP_BUILD_TYPECHECK === "true" },
   // Bootstrap 5.3 s'appuie sur des tournures de Sass dépréciées : on ne les répète pas à chaque compilation.

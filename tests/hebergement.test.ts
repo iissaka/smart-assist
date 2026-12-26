@@ -9,10 +9,9 @@ describe("hébergement", () => {
   beforeAll(() => asSystem((tx) => tx.query("select 1")));
   afterAll(() => closeDb());
 
-  it("prend l'adresse publique donnée par Render quand APP_URL est vide", () => {
+  it("prend l'adresse publique dans APP_URL seulement (pas de Render)", () => {
     expect(publicUrl({ APP_URL: "https://chat.example.org/" })).toBe("https://chat.example.org");
-    expect(publicUrl({ RENDER_EXTERNAL_URL: "https://smart-assist.onrender.com" })).toBe("https://smart-assist.onrender.com");
-    expect(publicUrl({ APP_URL: "https://a.example", RENDER_EXTERNAL_URL: "https://b.onrender.com" })).toBe("https://a.example");
+    expect(publicUrl({ RENDER_EXTERNAL_URL: "https://smart-assist.onrender.com" })).toBeNull();
     expect(publicUrl({})).toBeNull();
   });
 
