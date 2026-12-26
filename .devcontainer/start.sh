@@ -11,7 +11,8 @@ fi
 
 [ -d .next ] || npm run build
 pkill -f "next start" 2>/dev/null || true
-nohup npm start > /tmp/smart-assist.log 2>&1 &
+# Détaché du script : GitHub arrête les programmes encore attachés quand le démarrage se termine.
+setsid nohup npm start > /tmp/smart-assist.log 2>&1 < /dev/null &
 
 for _ in $(seq 1 60); do curl -s -o /dev/null http://localhost:3000/ && break; sleep 1; done
 curl -s -o /dev/null http://localhost:3000/c/airtel || true
