@@ -13,7 +13,7 @@ import { localDate } from "@/server/time";
 import { notFound } from "next/navigation";
 import { baseUrl } from "@/server/http";
 
-type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ vue?: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ vue?: string; installer?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: `Réglage : ${(await companyBySlug((await params).slug))?.name ?? "entreprise"}` };
@@ -29,10 +29,12 @@ export default async function Page({ params, searchParams }: Props) {
   const [billing, plans, channels, reports] = [await companyBilling(staff, slug), await listPlans(staff), await listChannels(staff, slug, base), await listReports(staff, slug, base)];
   const team = data.company.engine === "standard" ? await teamOf(await managerFor(staff, slug)) : [];
   const business = { base, today: localDate(), billing, plans, channels, team, reports: { ...reports, reports: reports.reports.map((r) => ({ ...r, period: periodLabel(r) })) } };
-  const asked = (await searchParams).vue as View | undefined;
+  const { vue, installer } = await searchParams;
+  const asked = vue as View | undefined;
   return (
     <div style={theme(data.company.color)}>
-      <CompanyConsole data={data} link={link} qr={await QRCode.toDataURL(link, { width: 640, margin: 2 })} user={{ name: staff.fullName, email: staff.email }} start={asked && VIEWS.includes(asked) ? asked : "accueil"} business={business} />
+      <CompanyConsole data={data} link={link} qr={await QRCode.toDataURL(link, { width: 640, margin: 2 })} user={{ name: staff.fullName, email: staff.email }} start={asked && VIEWS.includes(asked) ? asked : "accueil"} business={business}
+        install={installer === "1" && data.company.engine === "standard"} />
     </div>
   );
 }

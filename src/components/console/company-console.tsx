@@ -21,6 +21,8 @@ import type { TeamMember } from "@/server/space/team";
 import { TeamView } from "../space/team-view";
 import { CompanyFace, titleOf } from "../company-mark";
 
+import { InstallBar } from "./install-bar";
+import { INSTALL, installDone } from "./install-steps";
 import { VIEWS, type View } from "./views";
 const MENU: Record<View, { label: string; icon: LucideIcon; title: string; lead: string }> = {
   accueil: { label: "Vue d'ensemble", icon: LayoutDashboard, title: "Vue d'ensemble", lead: "Le chat en un coup d'œil, sur les 30 derniers jours." },
@@ -77,11 +79,12 @@ export interface Business {
   reports: { settings: ReportSettings; reports: ReportItem[]; mail: boolean };
   team: TeamMember[];
 }
-export function CompanyConsole({ data, link, qr, user, start, business }: { data: Dashboard; link: string; qr: string; user: { name: string; email: string }; start: View; business: Business }) {
+export function CompanyConsole({ data, link, qr, user, start, business, install = false }: { data: Dashboard; link: string; qr: string; user: { name: string; email: string }; start: View; business: Business; /** Installation guidée */ install?: boolean }) {
   const router = useRouter();
   const { company, files, stats, missing } = data;
   const [view, setView] = useState<View>(start);
   const [busy, setBusy] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(install);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   /** Change à chaque réglage : l'aperçu se recharge et montre le vrai chat. */
   const [turn, setTurn] = useState(0);
@@ -99,11 +102,17 @@ export function CompanyConsole({ data, link, qr, user, start, business }: { data
     return () => clearTimeout(t);
   }, [note]);
 
-  const go = (v: View) => {
+  const standard = company.engine === "standard";
+  const done = installDone({ files: files.length, hasLogo: company.hasLogo, contact: company.contact, owners: business.team.filter((m) => m.role === "owner" && m.active).length, hasSubscription: business.billing.subscriptions.length > 0, chats: stats.chats });
+  const open = (v: View, guided: boolean) => {
     setView(v);
-    history.replaceState(null, "", v === "accueil" ? base : `${base}?vue=${v}`);
+    history.replaceState(null, "", guided ? `${base}?installer=1&vue=${v}` : v === "accueil" ? base : `${base}?vue=${v}`);
     window.scrollTo({ top: 0 });
   };
+  const go = (v: View) => open(v, installing);
+  /** Ouvre le parcours à la première étape non faite. */
+  const startInstall = () => { setInstalling(true); open(INSTALL[Math.max(0, done.indexOf(false))]!.view, true); };
+  const finish = () => { setInstalling(false); open("accueil", false); };
   const act = async (what: string, fn: () => Promise<string | null>) => {
     setBusy(what);
     setNote(null);
@@ -193,7 +202,8 @@ export function CompanyConsole({ data, link, qr, user, start, business }: { data
               {view === "accueil" && files.length > 0 && <button type="button" className="btn btn-primary" onClick={() => go("partager")}><Share2 aria-hidden size={18} />Remettre le lien</button>}
             </div>
 
-            {view === "accueil" && <Overview data={data} known={known} dropzone={dropzone} go={go} {...shared} />}
+            {installing && standard && <InstallBar view={view} done={done} go={go} finish={finish} />}
+            {view === "accueil" && <Overview data={data} known={known} dropzone={dropzone} go={go} done={done} standard={standard} startInstall={startInstall} {...shared} />}
             {view === "fichiers" && <Files files={files} dropzone={dropzone} {...shared} />}
             {view === "questions" && <Questions missing={missing} stats={stats} go={go} {...shared} />}
             {view === "apparence" && <Look {...shared} />}
@@ -247,13 +257,17 @@ function Phone({ slug, turn }: { slug: string; turn: number }) {
   return <div className="phone"><iframe key={turn} src={`/c/${slug}?apercu=1`} title="Aperçu du chat" /></div>;
 }
 
-function Overview({ data: { company, files, stats, missing }, known, dropzone, go, turn }: Shared & { data: Dashboard; known: number; dropzone: (big: boolean) => React.ReactNode; go: (v: View) => void }) {
-  const steps: { label: string; hint: string; done: boolean; to: View; cta: string }[] = [
-    { label: "Déposer un fichier", hint: "Le chat répond avec son contenu.", done: files.length > 0, to: "fichiers", cta: "Déposer" },
-    { label: "Ajouter le logo", hint: "Le chat prend sa couleur.", done: company.hasLogo, to: "apparence", cta: "Ajouter" },
-    { label: "Indiquer un contact", hint: "Donné quand le chat n'a pas la réponse.", done: !!company.contact, to: "apparence", cta: "Indiquer" },
-    { label: "Remettre le lien à l'entreprise", hint: "Coché dès qu'un client a écrit.", done: stats.chats > 0, to: "partager", cta: "Voir le lien" },
-  ];
+const HINTS: Record<string, [string, string]> = {
+  fichiers: ["Le chat répond avec son contenu.", "Déposer"],
+  apparence: ["Le chat prend la couleur du logo ; le contact est donné quand il n'a pas la réponse.", "Ajouter"],
+  acces: ["Le gérant suit son chat dans son propre espace.", "Créer"],
+  abonnement: ["La formule prise par l'entreprise.", "Enregistrer"],
+  partager: ["Coché dès qu'un client a écrit.", "Voir le lien"],
+};
+function Overview({ data: { company, files, stats, missing }, known, dropzone, go, turn, done: doneList, standard, startInstall }: Shared & { data: Dashboard; known: number; dropzone: (big: boolean) => React.ReactNode; go: (v: View) => void; done: boolean[]; standard: boolean; startInstall: () => void }) {
+  // Airtel n'a ni gérant ni abonnement à installer.
+  const steps = INSTALL.map((s, i) => ({ label: s.title, hint: HINTS[s.view]![0], cta: HINTS[s.view]![1], to: s.view, done: doneList[i]! }))
+    .filter((s) => standard || (s.to !== "acces" && s.to !== "abonnement"));
   const done = steps.filter((s) => s.done).length, rate = stats.questions ? Math.round(((stats.questions - stats.missed) / stats.questions) * 100) : null;
   const kpis: { label: string; value: string; sub: string; icon: LucideIcon }[] = [
     { label: "Conversations", value: stats.chats.toLocaleString("fr-FR"), sub: "30 derniers jours", icon: MessagesSquare },
@@ -276,7 +290,8 @@ function Overview({ data: { company, files, stats, missing }, known, dropzone, g
           ))}
         </div>
         <div className="card">
-          <div className="card-header d-flex align-items-center gap-3"><h2 className="h6 mb-0 me-auto">Mise en route</h2><span className="small text-body-secondary">{done} sur {steps.length}</span></div>
+          <div className="card-header d-flex align-items-center gap-3"><h2 className="h6 mb-0 me-auto">Mise en route</h2><span className="small text-body-secondary">{done} sur {steps.length}</span>
+            {standard && done < steps.length && <button type="button" className="btn btn-primary btn-sm" onClick={startInstall}>Continuer l&apos;installation</button>}</div>
           <div className="card-body pt-2">
             <div className="progress mb-2" role="progressbar" aria-label="Mise en route" aria-valuenow={done} aria-valuemin={0} aria-valuemax={steps.length}><div className="progress-bar" style={{ width: `${(done / steps.length) * 100}%` }} /></div>
             {steps.map((s, i) => (

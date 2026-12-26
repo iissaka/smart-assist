@@ -97,6 +97,7 @@ export async function generateNow(s: Staff, slug: string, span: "today" | "week"
   const from = span === "today" ? dayStart(localDate(to)) : new Date(to.getTime() - 7 * 86_400_000);
   const r = await generateReport(m.companyId, "manual", from, to, base);
   if (!r) throw new AppError("conflict", "Un rapport vient d'être créé. Réessayez dans un instant.");
+  await traceReport(s, m.companyId, "report.create");
   return r;
 }
 
@@ -142,17 +143,23 @@ export async function emailReportById(id: string, base: string): Promise<ReportR
   return withLink(sent!, base);
 }
 
+const traceReport = (s: Staff, companyId: string, action: string) =>
+  asSystem((tx) => audit(tx, { actorType: "staff", actorId: s.id, action, entity: "company", entityId: companyId }));
 const ownReport = async (s: Staff, slug: string, id: string) => {
   const m = await managerFor(s, slug);
   const [r] = await asSystem((tx) => tx.query<{ id: string }>("select id from company_reports where id=$1 and company_id=$2", [id, m.companyId]));
   if (!r) throw new AppError("not_found", "Rapport introuvable.");
+  return m.companyId;
 };
 export async function emailReport(s: Staff, slug: string, id: string, base: string) {
-  await ownReport(s, slug, id);
-  return emailReportById(id, base);
+  const companyId = await ownReport(s, slug, id);
+  const sent = await emailReportById(id, base);
+  await traceReport(s, companyId, "report.email");
+  return sent;
 }
 export async function markWhatsapp(s: Staff, slug: string, id: string) {
-  await ownReport(s, slug, id);
+  const companyId = await ownReport(s, slug, id);
   const [r] = await asSystem((tx) => tx.query<Omit<ReportRow, "link">>(`update company_reports set whatsapp_at=now() where id=$1 returning ${ROW}`, [id]));
+  await traceReport(s, companyId, "report.whatsapp");
   return r!;
 }

@@ -42,6 +42,17 @@ L'administration générale (`/plateforme`, `/plateforme/slug`, `src/components/
 
 Chaque requête porte l'identifiant de l'entreprise, et les règles de la base (RLS) bloquent la lecture des données d'une autre. Seul un administrateur marqué `users.is_platform` crée, règle ou suspend un chat : `requirePlatformApi` le vérifie, puis `managerFor` cible l'entreprise choisie. Une entreprise a ses propres comptes (voir « Espace de l'entreprise ») ; les anciens comptes `owner` d'avant la plateforme restent désactivés (migration `20261223000006_platform.sql`). L'index de recherche est en mémoire et se relit quand le numéro `revision` change.
 
+## Poste de pilotage
+
+| Élément | Rôle |
+|---|---|
+| `src/server/platform/overview.ts` | `healthOf` (état vert, orange, rouge et sa raison), `withHealth`, `platformHome` (tableau de bord) |
+| `src/server/platform/journal.ts` | `platformJournal` : actions des comptes `is_platform` et du système, entreprise retrouvée par l'entité tracée (`company`, `user`, `lead`) |
+| `src/components/console/platform-home.tsx`, `platform-journal.tsx`, `health-badge.tsx` | Écrans Tableau de bord et Journal, badge d'état |
+| `src/components/console/install-steps.ts`, `install-bar.tsx` | Installation guidée : `/plateforme/<slug>?installer=1&vue=…` |
+
+Actions tracées en plus pour le journal : `file.add`, `file.remove` (nom du fichier), `company.look`, `company.logo`, `question.answer`, `question.dismiss`, `request.close`, `report.create`, `report.email`, `report.whatsapp`. Les réglages tournent sous le rôle restreint, qui ne peut pas écrire dans `audit_logs` : la trace passe par `asSystem` après le réglage.
+
 ## Espace de l'entreprise
 
 Migration `20261225000008_espace.sql`.

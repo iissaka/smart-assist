@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { publicUrl } from "@/server/config";
 import { poolOptions, asSystem, closeDb } from "@/server/db";
 
 describe("hébergement", () => {
+  // La base s'ouvre ici (migrations et jeu de démonstration), pas dans un test limité à 30 secondes.
+  beforeAll(() => asSystem((tx) => tx.query("select 1")));
   afterAll(() => closeDb());
 
   it("prend l'adresse publique donnée par Render quand APP_URL est vide", () => {

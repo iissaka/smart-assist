@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { labelEvery } from "./chart-ticks";
 
 export interface Column { key: string; label: string; short: string; value: number; detail?: string }
 const H = 200, BASE = 170, TOP = 14, LEFT = 30, RIGHT = 8;
@@ -25,6 +26,7 @@ export function ColumnChart({ items, label, unit, every = 1 }: { items: Column[]
   const peak = Math.max(2, ...items.map((i) => i.value));
   const top = peak <= 4 ? 4 : Math.ceil(peak / 4) * 4;
   const step = (W - LEFT - RIGHT) / Math.max(1, items.length), bar = Math.max(4, Math.min(28, step - 2));
+  const gap = labelEvery(every, step);
   const y = (n: number) => BASE - (n / top) * (BASE - TOP);
   const word = (n: number) => `${n.toLocaleString("fr-FR")} ${n > 1 ? unit[1] : unit[0]}`;
   const shown = at === null ? null : items[at]!;
@@ -40,7 +42,7 @@ export function ColumnChart({ items, label, unit, every = 1 }: { items: Column[]
             return (
               <g key={d.key} opacity={at === null || at === i ? 1 : 0.4}>
                 {d.value > 0 && <g fill="var(--color-brand)"><rect x={x} y={BASE - h} width={bar} height={h} rx={Math.min(4, h / 2)} /><rect x={x} y={BASE - Math.min(4, h / 2)} width={bar} height={Math.min(4, h / 2)} /></g>}
-                {(items.length - 1 - i) % every === 0 && <text x={i === items.length - 1 ? x + bar : x + bar / 2} y={H - 8} textAnchor={i === items.length - 1 ? "end" : "middle"} fontSize="12" fill="#5b6b7d">{d.short}</text>}
+                {(items.length - 1 - i) % gap === 0 && <text x={i === items.length - 1 ? x + bar : x + bar / 2} y={H - 8} textAnchor={i === items.length - 1 ? "end" : "middle"} fontSize="12" fill="#5b6b7d">{d.short}</text>}
                 <rect x={LEFT + i * step} y="0" width={step} height={BASE} fill="transparent" tabIndex={0} aria-label={`${d.label} : ${word(d.value)}`}
                   onMouseEnter={() => setAt(i)} onFocus={() => setAt(i)} onBlur={() => setAt(null)} style={{ outline: "none" }} />
               </g>

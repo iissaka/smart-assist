@@ -84,7 +84,10 @@ try {
   const admin = await open();
   await step("l'administration générale voit les entreprises et la demande", async () => {
     await login(admin, "admin@smartassist.local", passwordOf("admin@smartassist.local"), /\/plateforme$/);
-    await admin.getByTestId("company").filter({ hasText: "Airtel" }).waitFor();
+    await admin.getByRole("heading", { name: "Tableau de bord" }).waitFor();
+    assert.match(await admin.getByTestId("todo-demandes").innerText(), /1 demande de chat en attente/);
+    await view(admin, /^Entreprises/); await admin.getByTestId("company").filter({ hasText: "Airtel" }).waitFor();
+    assert.equal(await admin.getByTestId("company").filter({ hasText: "Airtel" }).getByTestId("health").innerText(), "En ordre");
     await shot(admin, "04-plateforme", true);
     await view(admin, /Demandes/); await admin.getByTestId("request").filter({ hasText: "90 11 22 33" }).waitFor(); await shot(admin, "05-demandes", true);
   });
@@ -94,8 +97,10 @@ try {
     assert.equal(await admin.getByLabel("Nom de l'entreprise").inputValue(), "Clinique du Fleuve");
     await admin.getByLabel(/Contact donné aux clients/).fill("Accueil, 00 00 00 00");
     await shot(admin, "06-nouvelle"); await admin.getByRole("button", { name: "Créer le chat" }).click();
-    await admin.waitForURL(/\/plateforme\/clinique-du-fleuve\?vue=fichiers$/); slug = "clinique-du-fleuve";
+    await admin.waitForURL(/\/plateforme\/clinique-du-fleuve\?installer=1&vue=fichiers$/); slug = "clinique-du-fleuve";
     await admin.getByRole("heading", { name: "Déposez les documents de l'entreprise" }).waitFor();
+    const steps = admin.getByRole("navigation", { name: "Installation" });
+    assert.match(await steps.locator("[aria-current=step]").innerText(), /Fichiers/);
   });
   await step("elle dépose un PDF et un tableau : le chat est en ligne", async () => {
     await admin.getByLabel("Choisir un fichier").setInputFiles([{ name: "guide-patients.pdf", mimeType: "application/pdf", buffer: pdf }, { name: "tarifs.csv", mimeType: "text/csv", buffer: Buffer.from(PRICES) }]);
@@ -103,13 +108,21 @@ try {
     await admin.getByTestId("file").nth(1).waitFor(); assert.equal(await admin.getByTestId("file").count(), 2); await shot(admin, "07-fichiers", true);
   });
   await step("le logo donne sa couleur au chat", async () => {
-    await view(admin, "Apparence"); await admin.getByLabel("Ajouter le logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: logo });
+    await admin.getByRole("button", { name: "Étape suivante" }).click(); await admin.waitForURL(/installer=1&vue=apparence$/);
+    await admin.getByLabel("Ajouter le logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: logo });
     await admin.getByText(/a pris sa couleur/).waitFor();
     assert.equal(await admin.getByRole("radio", { name: "Couleur #0f766e" }).isChecked(), true);
     assert.equal(await admin.getByLabel("Contact").inputValue(), "Accueil, 00 00 00 00");
     await admin.frameLocator("iframe").getByRole("heading", { name: "Comment puis-je vous aider ?" }).waitFor();
     await admin.waitForTimeout(800); await shot(admin, "08-apparence", true);
-    await view(admin, "Partager"); assert.equal(await admin.getByTestId("link").inputValue(), `${BASE}/c/${slug}`); await shot(admin, "09-partager", true);
+    // Installation guidée : le gérant et l'abonnement se feront plus tard.
+    await admin.getByRole("button", { name: "Étape suivante" }).click(); await admin.waitForURL(/installer=1&vue=acces$/);
+    await admin.getByRole("button", { name: "Passer" }).click(); await admin.waitForURL(/installer=1&vue=abonnement$/);
+    await admin.getByRole("button", { name: "Passer" }).click(); await admin.waitForURL(/installer=1&vue=partager$/);
+    assert.equal(await admin.getByTestId("link").inputValue(), `${BASE}/c/${slug}`); await shot(admin, "09-partager", true); await shot(admin, "31-installation");
+    await admin.getByRole("button", { name: "Terminer" }).click(); await admin.waitForURL(new RegExp(`/plateforme/${slug}$`));
+    assert.equal(await admin.getByRole("navigation", { name: "Installation" }).count(), 0);
+    await admin.getByRole("button", { name: "Continuer l'installation" }).waitFor();
   });
   const visitor = await open(phone);
   await step("un client ouvre le lien et obtient les réponses du PDF", async () => {
@@ -142,16 +155,22 @@ try {
   });
   await step("la liste montre l'activité ; un chat suspendu ne répond plus", async () => {
     await admin.getByRole("link", { name: "Toutes les entreprises" }).first().click(); await admin.waitForURL(/\/plateforme$/);
+    await view(admin, /^Entreprises/);
     const row = admin.getByTestId("company").filter({ hasText: "Clinique du Fleuve" });
-    assert.match(await row.innerText(), /En ligne/); await shot(admin, "15-liste", true);
+    assert.equal(await row.getByTestId("health").innerText(), "Sans abonnement"); await shot(admin, "15-liste", true);
     await row.getByRole("button", { name: "Suspendre Clinique du Fleuve" }).click(); await admin.getByText("Le chat de Clinique du Fleuve est suspendu.").waitFor();
     assert.equal((await admin.request.get(`${BASE}/c/${slug}`)).status(), 404);
+    await row.getByTestId("health").filter({ hasText: "Suspendu" }).waitFor();
+    await admin.getByRole("button", { name: /^Bloquées/ }).click();
+    assert.equal(await admin.getByTestId("company").count(), 1);
+    assert.equal(await admin.getByTestId("company").getByTestId("health").getAttribute("data-tone"), "blocked");
+    await admin.getByRole("button", { name: /^Toutes/ }).click();
     await row.getByRole("button", { name: "Réactiver Clinique du Fleuve" }).click(); await admin.getByText(/de nouveau en ligne/).waitFor();
     assert.equal((await admin.request.get(`${BASE}/c/${slug}`)).status(), 200);
   });
   await step("une autre entreprise ne voit rien de la première", async () => {
     await admin.getByRole("button", { name: "Nouvelle entreprise" }).click(); await admin.getByLabel("Nom de l'entreprise").fill("Clinique du Fleuve");
-    await admin.getByRole("button", { name: "Créer le chat" }).click(); await admin.waitForURL(/\/plateforme\/clinique-du-fleuve-2\?vue=fichiers$/);
+    await admin.getByRole("button", { name: "Créer le chat" }).click(); await admin.waitForURL(/\/plateforme\/clinique-du-fleuve-2\?installer=1&vue=fichiers$/);
     const cross = await open(); await cross.goto(`${BASE}/c/clinique-du-fleuve-2`); assert.match(await ask(cross, "Quels sont vos tarifs ?"), /pas trouvé/);
   });
   await step("un guichet Airtel n'a pas accès à la plateforme", async () => {
@@ -214,7 +233,7 @@ try {
     await shot(page, "24-site-web");
     await page.getByRole("button", { name: "Fermer le chat" }).click();
     assert.equal(await page.getByRole("dialog").isVisible(), false);
-    await admin.goto(`${BASE}/plateforme`);
+    await admin.goto(`${BASE}/plateforme?vue=entreprises`);
     const row = admin.getByTestId("company").filter({ has: admin.locator(`a[href="/plateforme/${slug}"]`) });
     await row.getByRole("button", { name: "Suspendre Clinique du Fleuve" }).click(); await admin.getByText("Le chat de Clinique du Fleuve est suspendu.").waitFor();
     assert.equal((await admin.request.get(`${BASE}/c/${slug}/widget.js`)).status(), 404);
@@ -278,6 +297,24 @@ try {
     await shot(m, "29-espace-mobile", true);
     for (const p of ["espace/equipe", "espace/journal"]) { await m.goto(`${BASE}/${p}`); assert.match(m.url(), /\/espace$/, `Accès non prévu : ${p}`); }
     assert.equal((await m.request.post(`${BASE}/api/espace`, { data: { type: "member-add", fullName: "Pirate", email: "pirate@clinique.ne", role: "owner" } })).status(), 403);
+  });
+  await step("le poste de pilotage résume toutes les entreprises ; le journal dit qui a fait quoi", async () => {
+    await admin.goto(`${BASE}/plateforme`); await admin.getByRole("heading", { name: "Tableau de bord" }).waitFor();
+    assert.notEqual(await admin.getByTestId("kpi-Conversations").innerText(), "0");
+    assert.match(await admin.getByTestId("kpi-Revenus du mois").innerText(), /^25\s000\sFCFA$/);
+    await admin.getByRole("img", { name: /Nombre de conversations par jour/ }).waitFor();
+    assert.match(await admin.getByTestId("todo-fichiers").innerText(), /entreprise sans fichier/); // clinique-du-fleuve-2
+    assert.ok(await admin.getByTestId("top-company").filter({ hasText: "Clinique du Fleuve" }).count() >= 1);
+    await admin.waitForTimeout(500); await shot(admin, "30-tableau-de-bord", true);
+    await admin.getByRole("button", { name: "Tout le journal" }).click(); await admin.getByRole("heading", { name: "Journal" }).waitFor();
+    const lines = admin.getByTestId("journal-line");
+    assert.ok(await lines.filter({ hasText: "Fichier ajouté" }).filter({ hasText: "guide-patients.pdf" }).count() >= 1);
+    assert.ok(await lines.filter({ hasText: "Paiement noté" }).count() >= 1);
+    await admin.getByLabel("Entreprise").selectOption(slug); await admin.waitForURL(new RegExp(`entreprise=${slug}$`));
+    await lines.first().waitFor();
+    const count = await lines.count();
+    assert.equal(await lines.filter({ has: admin.locator(`a[href="/plateforme/${slug}"]`) }).count(), count);
+    await shot(admin, "32-journal", true);
   });
   await step("un fichier supprimé ne sert plus ; un format refusé est expliqué, aussi sur téléphone", async () => {
     await admin.goto(`${BASE}/plateforme/${slug}?vue=fichiers`);

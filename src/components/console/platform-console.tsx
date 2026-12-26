@@ -1,6 +1,6 @@
 "use client";
 import "./console.scss";
-import { BarChart3, Bell, Building2, Check, CreditCard, Home, ExternalLink, Inbox, LogOut, MessagesSquare, Pause, Play, Plus, Settings2, ShieldCheck, Store, type LucideIcon } from "lucide-react";
+import { BarChart3, Bell, Building2, Check, CreditCard, Home, ExternalLink, Inbox, LayoutDashboard, LogOut, Pause, Play, Plus, ScrollText, Settings2, Store, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -8,36 +8,43 @@ import { api, messageOf } from "@/lib/api";
 import { date } from "@/lib/format";
 import type { Plan } from "@/server/billing/service";
 import type { CompanyRequest, CompanyRow } from "@/server/companies/service";
+import type { JournalLine } from "@/server/platform/journal";
+import type { CompanyLine, PlatformHome, Tone } from "@/server/platform/overview";
+import { HealthBadge } from "./health-badge";
+import { PlatformHomeView } from "./platform-home";
+import { PlatformJournal } from "./platform-journal";
+import type { View } from "./platform-views";
 import { SubBadge } from "./billing-labels";
 import { PlatformBilling, type Overview } from "./platform-billing";
 import { Robot } from "../art";
 import { CompanyFace, titleOf } from "../company-mark";
 
-type View = "entreprises" | "abonnements" | "demandes";
 const HEAD: Record<View, [string, string]> = {
+  tableau: ["Tableau de bord", "Toutes les entreprises d'un coup d'œil : revenus, activité et ce qui attend votre action."],
+  journal: ["Journal", "Ce que l'administration générale a fait, et ce qui s'est fait automatiquement."],
   entreprises: ["Entreprises", "Chaque entreprise reçoit son chat. Vous l'installez et le réglez ici."],
   abonnements: ["Abonnements", "Les formules prises par les entreprises, leurs échéances et les paiements notés."],
   demandes: ["Demandes", "Les entreprises qui ont demandé leur chat depuis la page d'accueil."],
 };
 const pct = (c: Pick<CompanyRow, "questions" | "missed">) => (c.questions ? `${Math.round(((c.questions - c.missed) / c.questions) * 100)} %` : "—");
-const State = ({ active }: { active: boolean }) =>
-  active ? <span className="badge rounded-pill text-bg-success bg-opacity-75">En ligne</span>
-    : <span className="badge rounded-pill bg-secondary-subtle text-secondary-emphasis">Suspendu</span>;
+const FILTERS: [string, string, Tone[]][] = [["toutes", "Toutes", ["ok", "watch", "blocked"]], ["surveiller", "À surveiller", ["watch"]], ["bloquees", "Bloquées", ["blocked"]]];
 
 /** Console de l'administration générale : toutes les entreprises, leur chat, et les demandes reçues. */
-export function PlatformConsole({ companies, requests, user, airtel, start, billing, plans }: {
-  companies: CompanyRow[]; requests: CompanyRequest[]; billing: Overview; plans: Plan[]; user: { name: string; email: string }; /** Accès aux agences Airtel */ airtel: boolean; start: View;
+export function PlatformConsole({ companies, requests, user, airtel, start, billing, plans, home, recent, journal, journalSlug }: {
+  companies: CompanyLine[]; requests: CompanyRequest[]; billing: Overview; plans: Plan[]; user: { name: string; email: string }; /** Accès aux agences Airtel */ airtel: boolean; start: View;
+  home: PlatformHome; recent: JournalLine[]; journal: JournalLine[]; journalSlug: string | null;
 }) {
   const router = useRouter();
   const [view, setView] = useState<View>(start);
   const [creating, setCreating] = useState<{ name: string; contact: string; request?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState("toutes");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const waiting = requests.filter((r) => r.status === "new");
   const subOf = new Map(billing.rows.map((r) => [r.slug, r.status]));
   const todo = waiting.length + billing.ending + billing.expired;
-  const active = companies.filter((c) => c.active);
-  const sum = (k: "chats" | "questions") => companies.reduce((n, c) => n + c[k], 0);
+  const tones = FILTERS.find(([k]) => k === filter)![2];
+  const shown = companies.filter((c) => tones.includes(c.health.tone));
 
   useEffect(() => {
     if (!note?.ok) return;
@@ -45,7 +52,7 @@ export function PlatformConsole({ companies, requests, user, airtel, start, bill
     return () => clearTimeout(t);
   }, [note]);
 
-  const go = (v: View) => { setView(v); history.replaceState(null, "", v === "entreprises" ? "/plateforme" : `/plateforme?vue=${v}`); window.scrollTo({ top: 0 }); };
+  const go = (v: View) => { setView(v); history.replaceState(null, "", v === "tableau" ? "/plateforme" : `/plateforme?vue=${v}`); window.scrollTo({ top: 0 }); };
   const act = async (fn: () => Promise<string | null>) => {
     setBusy(true);
     setNote(null);
@@ -58,16 +65,18 @@ export function PlatformConsole({ companies, requests, user, airtel, start, bill
     setBusy(true);
     try {
       const { slug } = await api<{ slug: string }>("/api/plateforme", { type: "create", ...creating });
-      router.push(`/plateforme/${slug}?vue=fichiers`);
+      router.push(`/plateforme/${slug}?installer=1&vue=fichiers`);
     } catch (e) { setNote({ ok: false, text: messageOf(e) }); setBusy(false); }
   };
   const newCompany = (from?: CompanyRequest) => { setCreating({ name: from?.company ?? "", contact: "", request: from?.id }); if (from) go("entreprises"); };
   const logout = async () => { await api("/api/auth/logout", {}); router.replace("/connexion"); router.refresh(); };
 
   const menu: { v: View; label: string; icon: LucideIcon; count: number; alert?: boolean }[] = [
+    { v: "tableau", label: "Tableau de bord", icon: LayoutDashboard, count: 0 },
     { v: "entreprises", label: "Entreprises", icon: Building2, count: companies.length },
     { v: "abonnements", label: "Abonnements", icon: CreditCard, count: billing.ending + billing.expired, alert: true },
     { v: "demandes", label: "Demandes", icon: Inbox, count: waiting.length, alert: true },
+    { v: "journal", label: "Journal", icon: ScrollText, count: 0 },
   ];
   const nav = (compact: boolean) => menu.map(({ v, label, icon: Icon, count, alert }) => (
     <li key={v} className="nav-item">
@@ -108,7 +117,7 @@ export function PlatformConsole({ companies, requests, user, airtel, start, bill
               <li className="breadcrumb-item d-flex align-items-center gap-2"><Home aria-hidden size={16} />Administration générale</li>
               <li className="breadcrumb-item active" aria-current="page">{HEAD[view][0]}</li>
             </ol></nav>
-            <button type="button" className="btn btn-link position-relative text-body-secondary p-2" onClick={() => go(waiting.length ? "demandes" : "abonnements")}
+            <button type="button" className="btn btn-link position-relative text-body-secondary p-2" onClick={() => go("tableau")}
               aria-label={`À traiter : ${todo}`} title="À traiter"><Bell aria-hidden size={20} />{todo > 0 && <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger">{todo}</span>}</button>
             <div className="d-flex align-items-center gap-2 ps-3 border-start">
               <span aria-hidden className="avatar">{user.name.trim().charAt(0).toUpperCase() || "?"}</span>
@@ -152,20 +161,14 @@ export function PlatformConsole({ companies, requests, user, airtel, start, bill
                     </div>
                   </form>
                 )}
-                <div className="row g-3">
-                  {[
-                    { label: "Entreprises actives", value: active.length, sub: `${companies.length - active.length} suspendue${companies.length - active.length > 1 ? "s" : ""}`, icon: Building2, tone: "is-blue" },
-                    { label: "Conversations", value: sum("chats"), sub: "30 derniers jours", icon: MessagesSquare, tone: "is-green" },
-                    { label: "Questions posées", value: sum("questions"), sub: "30 derniers jours", icon: ShieldCheck, tone: "is-violet" },
-                    { label: "Demandes à traiter", value: waiting.length, sub: waiting.length ? "à rappeler" : "aucune en attente", icon: Inbox, tone: "is-amber" },
-                  ].map(({ label, value, sub, icon: Icon, tone }) => (
-                    <div key={label} className="col-6 col-xl-3">
-                      <div className="card h-100"><div className="card-body d-flex gap-3 align-items-start">
-                        <span aria-hidden className={`icon-tile d-none d-sm-grid ${tone}`}><Icon size={20} /></span>
-                        <div className="min-w-0"><div className="small text-body-secondary">{label}</div><div className="kpi mt-1">{value.toLocaleString("fr-FR")}</div><div className="small text-body-secondary mt-1">{sub}</div></div>
-                      </div></div>
-                    </div>
-                  ))}
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                  <span className="small text-body-secondary me-1" id="filtre-etat">État :</span>
+                  <div className="btn-group" role="group" aria-labelledby="filtre-etat">
+                    {FILTERS.map(([k, label, t]) => {
+                      const count = companies.filter((c) => t.includes(c.health.tone)).length;
+                      return <button key={k} type="button" className={`btn btn-sm ${filter === k ? "btn-primary" : "btn-white"}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} <span className="opacity-75">({count})</span></button>;
+                    })}
+                  </div>
                 </div>
                 <div className="card overflow-hidden">
                   <div className="table-responsive">
@@ -176,13 +179,14 @@ export function PlatformConsole({ companies, requests, user, airtel, start, bill
                         <th scope="col" className="pe-3 pe-sm-4 text-end"><span className="visually-hidden">Actions</span></th>
                       </tr></thead>
                       <tbody>
-                        {companies.map((c) => (
+                        {shown.length === 0 && <tr><td colSpan={8} className="text-center text-body-secondary py-4">Aucune entreprise dans cet état.</td></tr>}
+                        {shown.map((c) => (
                           <tr key={c.id} data-testid="company">
                             <td className="ps-3 ps-sm-4 py-3"><div className="d-flex align-items-center gap-3">
                               <CompanyFace company={{ logo: c.hasLogo ? `/c/${c.slug}/logo?v=${c.revision}` : null }} className="size-9" />
-                              <div className="min-w-0"><Link href={`/plateforme/${c.slug}`} className="fw-semibold text-body">{titleOf(c)}</Link><div className="small text-body-secondary">/c/{c.slug}</div><div className="d-sm-none mt-1"><State active={c.active} /></div></div>
+                              <div className="min-w-0"><Link href={`/plateforme/${c.slug}`} className="fw-semibold text-body">{titleOf(c)}</Link><div className="small text-body-secondary">/c/{c.slug}</div><div className="d-sm-none mt-1"><HealthBadge health={c.health} testId="health-mobile" /></div></div>
                             </div></td>
-                            <td className="d-none d-sm-table-cell"><State active={c.active} /></td>
+                            <td className="d-none d-sm-table-cell"><HealthBadge health={c.health} /></td>
                             <td className="d-none d-md-table-cell">{c.files ? `${c.files} (${c.passages} rép.)` : <span className="text-body-secondary">aucun</span>}</td>
                             <td className="d-none d-md-table-cell">{c.chats.toLocaleString("fr-FR")}</td>
                             <td className="d-none d-xl-table-cell">{pct(c)}{c.missed > 0 && <span className="badge rounded-pill text-bg-danger ms-2" title="Questions sans réponse">{c.missed}</span>}</td>
@@ -207,6 +211,8 @@ export function PlatformConsole({ companies, requests, user, airtel, start, bill
               </div>
             )}
 
+            {view === "tableau" && <PlatformHomeView home={home} recent={recent} go={go} />}
+            {view === "journal" && <PlatformJournal lines={journal} companies={companies.map((c) => ({ slug: c.slug, name: c.name }))} slug={journalSlug} />}
             {view === "abonnements" && <PlatformBilling overview={billing} plans={plans} busy={busy} act={act} />}
             {view === "demandes" && (requests.length ? (
               <div className="d-flex flex-column gap-3" style={{ maxWidth: 860 }}>

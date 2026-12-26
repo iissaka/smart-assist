@@ -99,7 +99,10 @@ export async function listRequests(s: Staff): Promise<CompanyRequest[]> {
 }
 export async function closeRequest(s: Staff, id: string) {
   platformOnly(s);
-  await asSystem((tx) => tx.query("update company_requests set status='done' where id=$1", [id]));
+  await asSystem(async (tx) => {
+    await tx.query("update company_requests set status='done' where id=$1", [id]);
+    await audit(tx, { actorType: "staff", actorId: s.id, action: "request.close", entity: "request", entityId: id });
+  });
 }
 
 // ───────────── Réglage du chat d'une entreprise ─────────────
@@ -107,6 +110,9 @@ const manage = <T>(s: Staff, fn: (tx: Tx) => Promise<T>) => {
   platformOnly(s);
   return withActor({ kind: "company", companyId: s.companyId, manager: true }, fn);
 };
+/** Journal de l'administration générale. Les réglages tournent sous un rôle qui ne peut pas écrire dans le journal : on passe par le système. */
+const trace = (s: Staff, action: string, metadata?: Record<string, string>) =>
+  asSystem((tx) => audit(tx, { actorType: "staff", actorId: s.id, action, entity: "company", entityId: s.companyId, metadata }));
 const changed = (tx: Tx, s: Pick<Staff, "companyId">) => tx.query("update companies set revision = revision + 1 where id=$1", [s.companyId]);
 
 async function insertPassages(tx: Tx, companyId: string, fileId: string, list: Extract[]) {
@@ -133,16 +139,23 @@ export async function addFile(s: Staff, name: string, bytes: Uint8Array) {
     await insertPassages(tx, s.companyId, f!.id, safe);
     await changed(tx, s);
   });
+  await trace(s, "file.add", { file: clean });
   return { name: clean, passages: safe.length, skipped: all.length - safe.length };
 }
-export const removeFile = (s: Staff, id: string) => manage(s, async (tx) => {
-  if (!(await tx.query("delete from company_files where id=$1 returning id", [id])).length) throw new AppError("not_found", "Fichier introuvable.");
-  await changed(tx, s);
-});
+export async function removeFile(s: Staff, id: string) {
+  const name = await manage(s, async (tx) => {
+    const [gone] = await tx.query<{ name: string }>("delete from company_files where id=$1 returning name", [id]);
+    if (!gone) throw new AppError("not_found", "Fichier introuvable.");
+    await changed(tx, s);
+    return gone.name;
+  });
+  await trace(s, "file.remove", { file: name });
+}
 
-export const updateLook = (s: Staff, v: { name: string; color: string; contact: string }) => manage(s, async (tx) => {
-  await tx.query("update companies set name=$2, color=$3, contact=$4, revision=revision+1 where id=$1", [s.companyId, v.name, v.color.toLowerCase(), v.contact]);
-});
+export async function updateLook(s: Staff, v: { name: string; color: string; contact: string }) {
+  await manage(s, (tx) => tx.query("update companies set name=$2, color=$3, contact=$4, revision=revision+1 where id=$1", [s.companyId, v.name, v.color.toLowerCase(), v.contact]));
+  await trace(s, "company.look");
+}
 const IMAGES: [string, (b: Uint8Array) => boolean][] = [
   ["image/png", (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47],
   ["image/jpeg", (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff],
@@ -152,6 +165,7 @@ export async function setLogo(s: Staff, bytes: Uint8Array | null) {
   const type = bytes && IMAGES.find(([, test]) => test(bytes))?.[0];
   if (bytes && (!type || bytes.length > 400_000)) throw new AppError("bad_request", "Logo refusé. Choisissez une image PNG, JPEG ou WebP.");
   await manage(s, (tx) => tx.query("update companies set logo=$2, logo_type=$3, revision=revision+1 where id=$1", [s.companyId, bytes ? Buffer.from(bytes).toString("base64") : null, type ?? null]));
+  await trace(s, "company.logo");
 }
 
 async function teachTx(tx: Tx, companyId: string, question: string, answer: string) {
@@ -162,10 +176,14 @@ async function teachTx(tx: Tx, companyId: string, question: string, answer: stri
   await changed(tx, { companyId });
 }
 /** Répond une fois pour toutes à une question restée sans réponse. */
-export const teachAnswer = (s: Staff, question: string, answer: string) => manage(s, (tx) => teachTx(tx, s.companyId, question, answer));
+export async function teachAnswer(s: Staff, question: string, answer: string) {
+  await manage(s, (tx) => teachTx(tx, s.companyId, question, answer));
+  await trace(s, "question.answer");
+}
 export async function dismissQuestion(s: Staff, question: string) {
   await manage(s, async () => {}); // contrôle du rôle
   await dismissFor(s.companyId, question);
+  await trace(s, "question.dismiss");
 }
 /** Espace de l'entreprise : l'appelant a déjà vérifié que la session appartient à cette entreprise. */
 export const teachFor = (companyId: string, question: string, answer: string) =>

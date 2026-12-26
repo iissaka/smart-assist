@@ -17,6 +17,25 @@ L'entreprise reçoit son chat (un lien et un QR code) et son propre espace, `/es
 
 Le format le plus sûr est un tableau à deux colonnes, « Question » et « Réponse » : un modèle se télécharge dans les réglages du chat.
 
+### Le poste de pilotage
+
+`/plateforme` s'ouvre sur un **tableau de bord** de toutes les entreprises :
+- revenus du mois (paiements notés), entreprises actives, conversations des 30 derniers jours, abonnements à renouveler ;
+- la courbe des conversations par jour ;
+- « À faire » : demandes de chat, abonnements à renouveler, entreprises sans fichier, questions sans réponse, clients à rappeler ;
+- les entreprises les plus actives et les dernières actions.
+
+Dans la liste des **Entreprises**, chacune a un état écrit en toutes lettres :
+- 🔴 « Suspendu » ou « Abonnement expiré » ;
+- 🟠 « Aucun fichier », « Sans abonnement », « Abonnement : fin dans N jours » ou « N questions sans réponse » (5 ou plus sur 30 jours) ;
+- 🟢 « En ordre ».
+
+La liste se filtre : Toutes, À surveiller, Bloquées.
+
+**Nouvelle entreprise** ouvre une installation guidée en cinq étapes : Fichiers, Apparence, Gérant, Abonnement, Lien. Chaque étape peut être passée. La Vue d'ensemble de l'entreprise propose « Continuer l'installation » tant qu'il en reste.
+
+Le **Journal** liste les 200 dernières actions de l'administration générale et les actions automatiques (suspension après la fin d'un abonnement), avec un filtre par entreprise. Il ne contient aucune donnée de client.
+
 Depuis `/plateforme`, l'administration peut aussi suspendre un chat : son adresse ne répond plus jusqu'à sa réactivation. Le chat Airtel ne se suspend pas.
 
 ### L'espace de l'entreprise
